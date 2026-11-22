@@ -16,6 +16,7 @@ from produtos.disponibilidade import quantidade_comprometida
 from produtos.catalogos import resolver_categoria, resolver_unidade
 from produtos.models import CategoriaResiduo, MovimentacaoEstoque, Produto, UnidadeMedida
 from produtos.politicas import obter_politica_movimentacao
+from produtos.serializers import SerializadorAtualizacaoSituacaoReserva
 from produtos.servicos import (
     criar_item_estoque, criar_reserva_produto, desativar_item_estoque,
     registrar_movimentacao_estoque, atualizar_item_estoque, atualizar_reserva_produto,
@@ -35,6 +36,16 @@ class TestesPoliticasMovimentacaoEstoque(SimpleTestCase):
                 obter_politica_movimentacao("entrada").calcular_saldo_resultante(Decimal("10"), quantidade)
         with self.assertRaises(ErroRegraNegocio):
             obter_politica_movimentacao("invalido")
+
+
+class TestesAtualizacaoReservaSemBanco(SimpleTestCase):
+    def test_valida_edicao_e_cancelamento_separadamente(self):
+        for entrada in ({"quantity": "2.500", "deadline": "2027-12-01"}, {"status": "cancelada"}):
+            with self.subTest(entrada=entrada):
+                self.assertTrue(SerializadorAtualizacaoSituacaoReserva(data=entrada).is_valid())
+        for entrada in ({}, {"quantity": "0"}, {"quantity": "1", "status": "cancelada"}):
+            with self.subTest(entrada=entrada):
+                self.assertFalse(SerializadorAtualizacaoSituacaoReserva(data=entrada).is_valid())
 
 
 class TestesIsolamentoEmpresasEstoque(TestCase):
@@ -158,6 +169,39 @@ class TestesIsolamentoEmpresasEstoque(TestCase):
         self.assertEqual(reserva.modalidade, "captacao")
         self.assertEqual(reserva.situacao, "em_captacao")
         self.assertEqual(quantidade_comprometida(self.produto_a.pk), Decimal("0"))
+
+    def test_edicao_e_cancelamento_afetam_somente_reserva_selecionada(self):
+        primeira = criar_reserva_produto(self.produto_a, {"quantity": Decimal("5"), "unitPrice": Decimal("0")})
+        segunda = criar_reserva_produto(self.produto_a, {"quantity": Decimal("8"), "unitPrice": Decimal("0")})
+        self.autenticar_como(self.empresa_a)
+        url = f"/api/inventory/reservations/{segunda.pk}/"
+        resposta = self.client.patch(url, {"quantity": "12", "deadline": "2027-12-01"}, format="json")
+        self.assertEqual(resposta.status_code, 200)
+        primeira.refresh_from_db()
+        segunda.refresh_from_db()
+        self.assertEqual(primeira.quantidade_reservada, Decimal("5"))
+        self.assertEqual(segunda.quantidade_reservada, Decimal("12"))
+        self.assertEqual(segunda.situacao, "em_captacao")
+        self.assertEqual(str(segunda.prazo_reserva), "2027-12-01")
+        resposta = self.client.patch(url, {"status": "cancelada"}, format="json")
+        self.assertEqual(resposta.status_code, 200)
+        segunda.refresh_from_db()
+        self.produto_a.refresh_from_db()
+        self.assertEqual(segunda.situacao, "cancelada")
+        self.assertEqual(self.produto_a.quantidade, Decimal("10"))
+        self.assertEqual(Reserva.objects.filter(pk=primeira.pk, situacao="pronta").count(), 1)
+
+    def test_edicao_respeita_empresa_e_rejeita_compromisso(self):
+        reserva = criar_reserva_produto(self.produto_a, {"quantity": Decimal("3"), "unitPrice": Decimal("0")})
+        url = f"/api/inventory/reservations/{reserva.pk}/"
+        self.autenticar_como(self.empresa_b)
+        self.assertEqual(self.client.patch(url, {"quantity": "4"}, format="json").status_code, 404)
+        compromisso = criar_reserva_produto(self.produto_a, {"quantity": Decimal("2"), "unitPrice": Decimal("1"), "buyerCompanyId": self.empresa_b.pk})
+        self.autenticar_como(self.empresa_a)
+        resposta = self.client.patch(f"/api/inventory/reservations/{compromisso.pk}/", {"quantity": "4"}, format="json")
+        self.assertEqual(resposta.status_code, 400)
+        compromisso.refresh_from_db()
+        self.assertEqual(compromisso.quantidade_reservada, Decimal("2"))
 
     def test_compromisso_com_compradora_impede_venda_excedente_e_saida_manual(self):
         reserva = criar_reserva_produto(self.produto_a, {

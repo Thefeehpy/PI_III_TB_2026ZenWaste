@@ -183,7 +183,7 @@ def criar_reserva_produto(produto, dados):
 
 
 @transaction.atomic
-def atualizar_reserva_produto(reserva, situacao_solicitada):
+def atualizar_reserva_produto(reserva, situacao_solicitada=None, *, dados=None):
     produto = _bloquear_produto(reserva.produto)
     reserva = Reserva.objects.select_for_update().get(pk=reserva.pk)
     reserva.produto = produto
@@ -191,6 +191,16 @@ def atualizar_reserva_produto(reserva, situacao_solicitada):
         raise ErroRegraNegocio({"message": "Reservas vinculadas a pedidos devem ser alteradas pelo fluxo do pedido."})
     if reserva.situacao in ("finalizada", "cancelada"):
         raise ErroRegraNegocio({"message": "Reservas finalizadas nao podem ser alteradas."})
+    if dados is not None:
+        if reserva.modalidade != "captacao" or reserva.situacao not in SITUACOES_RESERVA_ABERTA:
+            raise ErroRegraNegocio({"message": "Somente metas de captacao ativas podem ser editadas aqui."})
+        if "quantity" in dados:
+            reserva.quantidade_reservada = validar_quantidade_estoque(dados["quantity"])
+        if "deadline" in dados:
+            reserva.prazo_reserva = dados["deadline"]
+        reserva.situacao = calcular_situacao_reserva(produto, reserva.quantidade_reservada)
+        reserva.save(update_fields=["quantidade_reservada", "prazo_reserva", "situacao"])
+        return reserva
     if situacao_solicitada not in (*SITUACOES_RESERVA_ABERTA, "finalizada", "cancelada"):
         raise ErroRegraNegocio({"message": "Situacao de reserva invalida."})
     if situacao_solicitada == "cancelada":

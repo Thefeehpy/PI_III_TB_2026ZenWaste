@@ -103,7 +103,14 @@ class SerializadorEntradaReserva(serializers.Serializer):
 
 
 class SerializadorAtualizacaoSituacaoReserva(serializers.Serializer):
-    status = serializers.ChoiceField(choices=("em_captacao", "pronta", "finalizada", "cancelada"))
+    status = serializers.ChoiceField(choices=("em_captacao", "pronta", "finalizada", "cancelada"), required=False)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"), required=False)
+    deadline = serializers.DateField(required=False, allow_null=True)
+
+    def validate(self, dados):
+        if not dados or ("status" in dados and len(dados) > 1):
+            raise serializers.ValidationError("Informe uma situação ou os dados da reserva.")
+        return dados
 
 
 class SerializadorItemEstoque(serializers.ModelSerializer):

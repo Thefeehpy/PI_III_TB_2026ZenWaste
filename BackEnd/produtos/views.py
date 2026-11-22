@@ -202,6 +202,7 @@ class VisaoAPIDetalheReservaEstoque(VisaoAPIZenWaste):
 
         serializador = SerializadorAtualizacaoSituacaoReserva(data=requisicao.data)
         serializador.is_valid(raise_exception=True)
-        reserva = atualizar_reserva_produto(reserva, serializador.validated_data["status"])
+        dados = serializador.validated_data
+        reserva = atualizar_reserva_produto(reserva, dados["status"]) if "status" in dados else atualizar_reserva_produto(reserva, dados=dados)
 
         return Response({"reservation": SerializadorReserva(reserva).data})

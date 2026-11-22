@@ -15,12 +15,15 @@ import { useEstoque } from "@/contexts/InventoryContext";
 import type { ItemEstoque } from "@/types/estoque";
 import { toast } from "sonner";
 import { formatInventoryQuantity } from "@/lib/inventory";
+import { servicoReservas } from "@/services/servico-reservas";
+import type { Reserva } from "@/types/reserva";
 
 interface InventoryReservationModalProps {
   item: ItemEstoque;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
+  initialDelete?: boolean;
 }
 
 export function InventoryReservationModal({
@@ -28,15 +31,21 @@ export function InventoryReservationModal({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  initialDelete = false,
 }: InventoryReservationModalProps) {
   const [quantity, setQuantity] = useState("");
   const [deadline, setDeadline] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [reservas, setReservas] = useState<Reserva[]>([]);
+  const [selecionada, setSelecionada] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const lock = useRef(false);
   const latestItem = useRef(item);
   latestItem.current = item;
-  const { atualizarItem } = useEstoque();
+  const { atualizarItem, atualizarEstoque } = useEstoque();
+  const hasReservation = item.targetQuantity > 0;
   // Atualiza o rascunho ao abrir, preservando a edição durante consultas ao estoque.
   useEffect(() => {
     const current = latestItem.current;
@@ -46,8 +55,33 @@ export function InventoryReservationModal({
       );
       setDeadline(current.targetQuantity > 0 ? current.deadline : "");
       setError("");
+      setReservas([]);
+      setSelecionada("");
+      setConfirmarExclusao(initialDelete);
     }
-  }, [open, item.id]);
+  }, [open, item.id, initialDelete]);
+  useEffect(() => {
+    if (!open || !hasReservation) return;
+    let ativo = true;
+    setCarregando(true);
+    servicoReservas.listarReservas().then(({ items }) => {
+      if (!ativo) return;
+      const opcoes = items.filter((reserva) => reserva.itemId === item.id && reserva.modality === "captacao" && !reserva.orderId && (reserva.status === "em_captacao" || reserva.status === "pronta"));
+      setReservas(opcoes);
+      if (opcoes.length === 1) {
+        setSelecionada(opcoes[0].id);
+        setQuantity(String(opcoes[0].quantity));
+        setDeadline(opcoes[0].deadline);
+      } else {
+        setQuantity("");
+        setDeadline("");
+      }
+      if (!opcoes.length) setError("Nenhuma reserva de captação ativa foi encontrada. Atualize o estoque e tente novamente.");
+    }).catch(() => {
+      if (ativo) setError("Não foi possível carregar as reservas. Feche e tente novamente.");
+    }).finally(() => { if (ativo) setCarregando(false); });
+    return () => { ativo = false; };
+  }, [open, item.id, hasReservation]);
   const numeric = Number(quantity);
   const valid =
     Number.isFinite(numeric) &&
@@ -60,24 +94,43 @@ export function InventoryReservationModal({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (lock.current || !valid || !deadline) return;
+    if (lock.current || !valid || !deadline || carregando || (item.targetQuantity > 0 && !selecionada)) return;
     lock.current = true;
     setSaving(true);
     setError("");
     try {
-      const result = await atualizarItem({
-        itemId: item.id,
-        targetQuantity: numeric,
-        deadline,
-      });
-      if (!result.sucesso) {
-        setError(result.mensagem);
-        return;
+      if (selecionada) {
+        await servicoReservas.atualizarReserva(selecionada, { quantity: numeric, deadline });
+        await atualizarEstoque();
+      } else {
+        const result = await atualizarItem({ itemId: item.id, targetQuantity: numeric, deadline });
+        if (!result.sucesso) {
+          setError(result.mensagem);
+          return;
+        }
       }
-      toast.success("Reserva atualizada", { description: result.mensagem });
+      toast.success(selecionada ? "Reserva atualizada" : "Reserva criada");
       onOpenChange(false);
-    } catch {
-      setError("Não foi possível salvar a reserva. Tente novamente.");
+    } catch (erro) {
+      setError(erro instanceof Error ? erro.message : "Não foi possível salvar a reserva. Tente novamente.");
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  };
+
+  const excluirReserva = async () => {
+    if (lock.current || !selecionada) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await servicoReservas.atualizarSituacao(selecionada, "cancelada");
+      await atualizarEstoque();
+      toast.success("Reserva cancelada");
+      onOpenChange(false);
+    } catch (erro) {
+      setError(erro instanceof Error ? erro.message : "Não foi possível cancelar a reserva.");
     } finally {
       lock.current = false;
       setSaving(false);
@@ -106,11 +159,25 @@ export function InventoryReservationModal({
             Defina a meta de captação e o prazo para {item.name}. Esta meta não compromete o saldo.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="flex min-h-0 flex-col">
-          <fieldset
-            disabled={saving}
-            className="min-h-0 space-y-5 overflow-y-auto px-6 pb-6"
-          >
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+          <fieldset disabled={saving || carregando} className="space-y-5">
+            {carregando && <p role="status" className="text-sm">Carregando reservas…</p>}
+            {reservas.length > 1 && (
+              <div className="space-y-2">
+                <Label htmlFor="reservation-choice">Selecione a reserva</Label>
+                <select id="reservation-choice" value={selecionada} className="h-12 w-full rounded-xl border bg-background px-3 text-sm" onChange={(event) => {
+                  const reserva = reservas.find((opcao) => opcao.id === event.target.value);
+                  setSelecionada(reserva?.id ?? "");
+                  setQuantity(reserva ? String(reserva.quantity) : "");
+                  setDeadline(reserva?.deadline ?? "");
+                  setConfirmarExclusao(initialDelete);
+                }}>
+                  <option value="">Selecione uma reserva</option>
+                  {reservas.map((reserva) => <option key={reserva.id} value={reserva.id}>#{reserva.id} — {formatInventoryQuantity(reserva.quantity, item.unit)} — {reserva.deadline || "sem prazo"}</option>)}
+                </select>
+              </div>
+            )}
             <p className="flex items-center justify-between gap-3 rounded-xl bg-muted/40 px-4 py-3 text-xs">
               <span className="text-muted-foreground">Saldo físico</span>
               <strong className="font-semibold">
@@ -178,7 +245,17 @@ export function InventoryReservationModal({
                 {error}
               </p>
             ) : null}
+            {selecionada && (confirmarExclusao ? (
+              <div className="space-y-3 rounded-xl border border-destructive/30 p-4" role="group" aria-label="Confirmar exclusão da reserva">
+                <p className="text-sm">Cancelar esta reserva? O histórico será preservado e o saldo físico não será alterado.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => setConfirmarExclusao(false)}>Manter reserva</Button>
+                  <Button type="button" variant="destructive" onClick={() => void excluirReserva()}>Confirmar exclusão</Button>
+                </div>
+              </div>
+            ) : <Button type="button" variant="outline" className="w-full text-destructive" onClick={() => setConfirmarExclusao(true)}>Excluir reserva</Button>)}
           </fieldset>
+          </div>
           <DialogFooter className="shrink-0 flex-row gap-2 border-t border-border/70 bg-muted/20 p-4 sm:space-x-0">
             <Button
               type="button"
@@ -191,7 +268,7 @@ export function InventoryReservationModal({
             </Button>
             <Button
               type="submit"
-              disabled={saving || !valid || !deadline}
+              disabled={saving || carregando || !valid || !deadline || (item.targetQuantity > 0 && !selecionada)}
               className="h-11 flex-1 rounded-xl"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

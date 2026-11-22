@@ -48,7 +48,7 @@ interface InventoryItemDetailsModalProps {
   onItemDeleted?: () => void;
 }
 
-type ItemAction = "reservation" | "entrada" | "saida" | "history" | "delete";
+type ItemAction = "reservation" | "delete-reservation" | "entrada" | "saida" | "history" | "delete";
 
 export function InventoryItemDetailsModal(
   props: InventoryItemDetailsModalProps,
@@ -261,7 +261,7 @@ function ItemDetails({
               Saída
             </Button>
           </div>
-          <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -272,6 +272,11 @@ function ItemDetails({
               Histórico{movementCount ? " (" + movementCount + ")" : ""}
               <ChevronRight className="h-3 w-3" />
             </Button>
+            {reserved && (
+              <Button type="button" variant="ghost" className="h-9 rounded-xl px-2 text-xs text-destructive" onClick={(e) => openAction("delete-reservation", e.currentTarget)}>
+                Excluir reserva
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -286,7 +291,8 @@ function ItemDetails({
 
         <InventoryReservationModal
           item={item}
-          open={action === "reservation"}
+          open={action === "reservation" || action === "delete-reservation"}
+          initialDelete={action === "delete-reservation"}
           onOpenChange={closeAction}
           onCloseAutoFocus={restoreFocus}
         />

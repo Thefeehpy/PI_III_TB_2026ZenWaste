@@ -19,4 +19,11 @@ export const servicoReservas = {
       body: JSON.stringify({ status: situacao }),
     });
   },
+
+  atualizarReserva(id: string, dados: { quantity: number; deadline: string }) {
+    return requisitar<{ reservation: Reserva }>(`/inventory/reservations/${encodeURIComponent(id)}/`, {
+      method: "PATCH",
+      body: JSON.stringify(dados),
+    });
+  },
 };

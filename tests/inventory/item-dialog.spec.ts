@@ -4,7 +4,7 @@ import type { ItemEstoque } from "../../src/types/estoque";
 
 async function prepareInventory(
   page: Page,
-  { theme = "dark", failMovement = false, delay = 0, committedQuantity = 0 } = {},
+  { theme = "dark", failMovement = false, delay = 0, committedQuantity = 0, multipleReservations = false, failReservation = false } = {},
 ) {
   let item: ItemEstoque = {
     id: "inventory-fixture",
@@ -40,6 +40,10 @@ async function prepareInventory(
     movements: [] as Record<string, unknown>[],
     deletes: 0,
   };
+  let reservas = [
+    { id: "1", itemId: item.id, modality: "captacao", orderId: null, status: "em_captacao", quantity: multipleReservations ? 120 : 200, deadline: item.deadline },
+    ...(multipleReservations ? [{ id: "2", itemId: item.id, modality: "captacao", orderId: null, status: "em_captacao", quantity: 80, deadline: "2026-12-01" }] : []),
+  ];
   await page.addInitScript((selectedTheme) => {
     localStorage.setItem("zenwaste.auth-token", "inventory-ui-test");
     localStorage.setItem("zenwaste-theme", selectedTheme);
@@ -67,6 +71,17 @@ async function prepareInventory(
       return route.fulfill({ json: { items: [item] } });
     if (path.endsWith("/inventory/movements/"))
       return route.fulfill({ json: { movements } });
+    if (path.endsWith("/inventory/reservations/")) return route.fulfill({ json: { items: reservas } });
+    if (/\/inventory\/reservations\/\d+\/$/.test(path) && request.method() === "PATCH") {
+      const id = path.split("/").at(-2);
+      const body = request.postDataJSON();
+      requests.reservations.push({ id, ...body });
+      if (failReservation) return route.fulfill({ status: 400, json: { message: "Não foi possível alterar a reserva." } });
+      reservas = reservas.map((reserva) => reserva.id === id ? { ...reserva, ...body } : reserva);
+      const ativas = reservas.filter((reserva) => reserva.status !== "cancelada");
+      item = { ...item, targetQuantity: ativas.reduce((total, reserva) => total + reserva.quantity, 0), deadline: ativas[0]?.deadline ?? "" };
+      return route.fulfill({ json: { reservation: reservas.find((reserva) => reserva.id === id) } });
+    }
     if (path.endsWith("/inventory-fixture/movements/")) {
       const body = request.postDataJSON();
       requests.movements.push(body);
@@ -173,11 +188,41 @@ test("compact overview and stacked reservation editor preserve details and focus
   await expect(base).toContainText("120 kg");
   await expect(base).toContainText("10/11/2026");
   expect(requests.reservations).toEqual([
-    { targetQuantity: 120, deadline: "2026-11-10" },
+    { id: "1", quantity: 120, deadline: "2026-11-10" },
   ]);
   await page.keyboard.press("Escape");
   await expect(base).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("seleciona e cancela apenas uma reserva, preservando o saldo e as demais", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  const requests = await prepareInventory(page, { multipleReservations: true });
+  const base = page.getByTestId("inventory-details-modal");
+  await base.getByRole("button", { name: "Excluir reserva" }).click();
+  const editor = page.getByRole("dialog", { name: "Editar reserva", exact: true });
+  await editor.getByLabel("Selecione a reserva").selectOption("2");
+  await expect(editor.getByLabel("Quantidade reservada (kg)")).toHaveValue("80");
+  await editor.getByRole("button", { name: "Manter reserva" }).click();
+  expect(requests.reservations).toHaveLength(0);
+  await editor.getByRole("button", { name: "Excluir reserva" }).click();
+  await editor.getByRole("button", { name: "Confirmar exclusão" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(base).toContainText("120 kg");
+  await expect(base.getByTestId("inventory-current-balance")).toContainText("100");
+  expect(requests.reservations).toEqual([{ id: "2", status: "cancelada" }]);
+});
+
+test("erro ao excluir mantém a reserva e informa o motivo", async ({ page }) => {
+  const requests = await prepareInventory(page, { failReservation: true });
+  const base = page.getByTestId("inventory-details-modal");
+  await base.getByRole("button", { name: "Editar reserva" }).click();
+  const editor = page.getByRole("dialog", { name: "Editar reserva", exact: true });
+  await editor.getByRole("button", { name: "Excluir reserva" }).click();
+  await editor.getByRole("button", { name: "Confirmar exclusão" }).click();
+  await expect(editor.getByRole("alert")).toContainText("Não foi possível alterar a reserva.");
+  await expect(base).toContainText("200 kg");
+  expect(requests.reservations).toEqual([{ id: "1", status: "cancelada" }]);
 });
 
 test("entry and exit update the base overview and their notes appear in history", async ({
@@ -320,7 +365,7 @@ test("fractional reservations reach the API unchanged and deletion can be cancel
   await editor.getByLabel("Quantidade reservada (kg)").fill("0.5");
   await editor.getByRole("button", { name: "Salvar reserva" }).click();
   await expect(editor).toHaveCount(0);
-  expect(requests.reservations[0].targetQuantity).toBe(0.5);
+  expect(requests.reservations[0].quantity).toBe(0.5);
   await expect(base).toContainText("0,5 kg");
   await expect(base.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
