@@ -95,6 +95,7 @@ def executar():
             else:
                 raise RuntimeError("O servidor de teste não iniciou no prazo.")
             comando = ["cmd", "/d", "/c", "npx", "playwright", "test", "--config=playwright.fretes.config.ts"] if os.name == "nt" else ["npx", "playwright", "test", "--config=playwright.fretes.config.ts"]
+            comando.extend(sys.argv[1:])
             resultado = subprocess.run(comando, cwd=raiz, timeout=600).returncode
             from django.db.models import Count
             from fretes.models import Frete, DocumentoCTe, DivergenciaFrete, ConfirmacaoEntrega, DemandaTransporte, HistoricoFrete

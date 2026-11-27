@@ -6,6 +6,7 @@ import type { EmpresaFreteDTO, ListaEmpresasFreteDTO } from "../tipos-api";
 interface Props {
   rotulo: string;
   obrigatorio?: boolean;
+  placeholder?: string;
   erroCampo?: string;
   valor: string;
   nomeSelecionado?: string;
@@ -24,7 +25,7 @@ export function SeletorEmpresaFrete(props: Props) {
 }
 
 function ComboboxEmpresaFrete({
-  rotulo, valor, nomeSelecionado, aoAlterar, consultar, obrigatorio = true, erroCampo,
+  rotulo, valor, nomeSelecionado, aoAlterar, consultar, obrigatorio = true, erroCampo, placeholder,
 }: Props) {
   const id = useId();
   const entrada = useRef<HTMLInputElement>(null);
@@ -146,7 +147,7 @@ function ComboboxEmpresaFrete({
         <Input ref={entrada} id={id} role="combobox" type="text" autoComplete="off"
           className="h-11 min-w-0 flex-1 rounded-2xl text-sm"
           value={editando ? busca : nome}
-          placeholder={obrigatorio ? "Pesquise pelo nome da empresa" : "Todas as transportadoras"}
+          placeholder={placeholder ?? (obrigatorio ? "Pesquise pelo nome da empresa" : "Todas as transportadoras")}
           required={obrigatorio} aria-required={obrigatorio}
           aria-autocomplete="list" aria-expanded={aberto}
           aria-controls={aberto ? `${id}-lista` : undefined}

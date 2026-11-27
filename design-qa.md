@@ -1,12 +1,18 @@
 # Conferência da tela da transportadora
 
+## Integração operacional — 27/11/2026
+
+O portal agora usa autenticação e os endpoints reais de fretes. A vendedora envia convites em **Auditoria de fretes → Detalhes → Cotações**; a transportadora responde em **Oportunidades**. As superfícies, os temas e a organização visual aprovados foram mantidos.
+
+Prova real aprovada em `tests/fretes/convites-cotacoes.spec.ts`, com Django/PostgreSQL descartável e sessões separadas. Capturas em `test-results/comunicacao-test_zenwaste_fretes_e2e_4f3b108a27c7/navegador/convites-cotacoes-convite--03f8d-ão-com-retorno-e-isolamento/`: `vendedora-convites.png`, `transportadora-proposta-enviada.png`, `transportadora-contratada-escuro.png` e `transportadora-historico-mobile.png`. As capturas de convites e contratação foram inspecionadas visualmente; o teste também confirmou ausência de transbordamento no celular, persistência dos temas e fluxo de aprovação. Estes artefatos são locais e ignorados pelo Git.
+
 ## Escopo e referências
 
 - Rota: `/carrier/dashboard`.
 - Referência aprovada: `C:/Users/tamires/.codex/generated_images/01a20aa3-3699-7f81-accf-5f5ddb70a384/exec-e4590046-9842-495f-88ab-ef620e294497.png`.
 - Adaptação escura usada na comparação: `C:/Users/tamires/.codex/generated_images/01a20aa3-3699-7f81-accf-5f5ddb70a384/exec-a32110fb-feda-4ce7-bfc9-02c5c3b14f1e.png`.
 - Ajustes solicitados: cores do ZenWaste, superfícies sem branco puro, opção de tema claro e escuro. O tema claro usa verde suave; o escuro usa azul profundo e verde.
-- As capturas e testes visuais abaixo correspondem à interface demonstrativa, com dados fictícios e simulação em memória. A evolução posterior do backend, autorizada pelo usuário, está documentada em [PORTAL_TRANSPORTADORA.md](BackEnd/fretes/PORTAL_TRANSPORTADORA.md). A integração da página com os novos endpoints ainda não faz parte dessas evidências visuais.
+- As capturas e testes visuais históricos abaixo correspondem à interface demonstrativa original, com dados fictícios e simulação em memória. A integração atual está descrita acima e em [PORTAL_TRANSPORTADORA.md](BackEnd/fretes/PORTAL_TRANSPORTADORA.md).
 
 ## Evidência visual
 
@@ -34,7 +40,7 @@ Conferidos: hierarquia do título e indicadores, navegação lateral, lista e pa
 
 Sem achados visuais P0, P1 ou P2 abertos nas capturas finais. Não houve erro JavaScript na sessão de captura nem transbordamento horizontal no celular.
 
-## Validação funcional
+## Validação funcional da fase demonstrativa
 
 - Build de produção, verificação TypeScript e ESLint dos arquivos alterados aprovados. O build mantém os avisos de tamanho de bundle e de atualização do Browserslist do projeto.
 - Vitest: 9 testes aprovados em `src/features/transportadora/transportadora.test.tsx` e `src/pages/demonstracoes-r1.test.tsx`.
@@ -42,4 +48,4 @@ Sem achados visuais P0, P1 ou P2 abertos nas capturas finais. Não houve erro Ja
 - A cotação é identificada como simulação, não contrata frete e reinicia ao recarregar a página.
 - Aprovação da cotação continua atribuída à vendedora e recebimento à compradora; a tela distingue acompanhamento físico de auditoria.
 
-Resultado final: aprovado para a interface demonstrativa. As alterações de backend foram posteriormente autorizadas; a conexão da interface aos novos endpoints deve ser validada em uma etapa própria, sem reutilizar esta aprovação visual como evidência de integração real.
+Resultado desta fase histórica: aprovado para a interface demonstrativa. A integração posterior com os endpoints reais foi validada separadamente, conforme a seção “Integração operacional” no início deste documento.

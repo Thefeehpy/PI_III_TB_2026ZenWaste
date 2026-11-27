@@ -21,6 +21,24 @@ afterEach(() => {
 });
 
 describe("serviço HTTP de auditoria", () => {
+  it("consulta o portal com filtros e paginação e envia convites ordenados", async () => {
+    vi.mocked(requisitar).mockResolvedValue(freteSintetico());
+    const servico = criarServicoHttpAuditoriaFretes();
+    await servico.listarPortalTransportadora({ secao: "oportunidades", pagina: 2, tamanho_pagina: 3, busca: "Campinas", material: "PEAD", entrega_ate: "2026-12-02" });
+    expect(requisitar).toHaveBeenLastCalledWith("/fretes/portal-transportadora/?secao=oportunidades&pagina=2&tamanho_pagina=3&busca=Campinas&material=PEAD&entrega_ate=2026-12-02", expect.anything());
+    await servico.convidarTransportadoras(freteSintetico().id, [8, 3]);
+    expect(requisitar).toHaveBeenLastCalledWith(`/fretes/${freteSintetico().id}/convidar-transportadoras/`, expect.objectContaining({ method: "POST", body: JSON.stringify({ transportadoras_ids: [3, 8] }) }));
+  });
+  it("repete cotação incerta com a mesma chave sem enviar identidade ou aprovação", async () => {
+    vi.mocked(requisitar).mockRejectedValueOnce(new ErroApi("Incerta", 503)).mockResolvedValue(freteSintetico());
+    const servico = criarServicoHttpAuditoriaFretes();
+    const proposta = { valor: "1250.50", prazo_dias: 2, observacao: "Coleta agendada" };
+    await expect(servico.enviarCotacao(freteSintetico().id, proposta)).rejects.toThrow();
+    await servico.enviarCotacao(freteSintetico().id, proposta);
+    const [primeira, segunda] = vi.mocked(requisitar).mock.calls;
+    expect(primeira[1].headers).toEqual(segunda[1].headers);
+    expect(JSON.parse(segunda[1].body as string)).toEqual(proposta);
+  });
   it("consulta filtros e diretórios com paginação real", async () => {
     vi.mocked(requisitar).mockResolvedValue({ resultados: [] });
     const servico = criarServicoHttpAuditoriaFretes();

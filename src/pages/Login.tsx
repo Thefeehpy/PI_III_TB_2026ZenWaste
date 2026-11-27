@@ -41,8 +41,8 @@ const accessProfiles: Array<{
   },
   {
     id: "driver",
-    title: "Entregador / Transportador",
-    description: "Demonstração de fretes",
+    title: "Transportadora",
+    description: "Cotações e fretes reais",
     icon: Truck,
   },
   {
@@ -60,16 +60,16 @@ const profileRoutes: Record<Exclude<AccessProfile, "company">, string> = {
 
 const profileButtonLabel: Record<AccessProfile, string> = {
   company: "Entrar no painel",
-  driver: "Abrir demonstração da transportadora",
+  driver: "Entrar como transportadora",
   client: "Abrir demonstração do canhoto",
 };
 
 export default function Login() {
+  const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [profile, setProfile] = useState<AccessProfile>("company");
+  const [profile, setProfile] = useState<AccessProfile>(() => (location.state as { from?: string } | null)?.from === "/carrier/dashboard" ? "driver" : "company");
   const navigate = useNavigate();
-  const location = useLocation();
   const { toast } = useToast();
   const { login, isLoading, sessionError, retrySession, logout } = useAuth();
   const { pendente, executar } = useEnvioFormulario(profile);
@@ -80,7 +80,7 @@ export default function Login() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (profile !== "company") {
+    if (profile === "client") {
       toast({
         title: "Demonstração",
         description: "Abrindo dados fictícios, sem autenticação ou operação real.",
@@ -106,7 +106,7 @@ export default function Login() {
       title: "Login realizado",
       description: "Sua sessao foi restaurada e continuara ativa neste navegador.",
     });
-    navigate(redirectTo, { replace: true });
+    navigate(profile === "driver" ? profileRoutes.driver : redirectTo, { replace: true });
   };
 
   return (
@@ -174,7 +174,7 @@ export default function Login() {
                 })}
               </div>
 
-              {profile === "company" ? <>
+              {profile !== "client" ? <>
               <div className="space-y-2">
                 <Label htmlFor="email">E-mail</Label>
                 <div className="relative">

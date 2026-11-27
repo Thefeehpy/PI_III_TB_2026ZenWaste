@@ -58,8 +58,8 @@ const accessProfiles: Array<{
   },
   {
     id: "driver",
-    title: "Entregador / Transportador",
-    description: "Demonstração de entregas",
+    title: "Transportadora",
+    description: "Acessar cotações e fretes",
     icon: Truck,
   },
   {
@@ -71,13 +71,13 @@ const accessProfiles: Array<{
 ];
 
 const profileRoutes: Record<Exclude<AccessProfile, "company">, string> = {
-  driver: "/carrier/dashboard",
+  driver: "/login",
   client: "/delivery-signature/5842",
 };
 
 const profileButtonLabel: Record<AccessProfile, string> = {
   company: "Criar conta",
-  driver: "Abrir demonstração da transportadora",
+  driver: "Ir ao login da transportadora",
   client: "Abrir demonstração do canhoto",
 };
 
@@ -113,7 +113,11 @@ export default function Register() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (profile !== "company") {
+    if (profile === "driver") {
+      navigate(profileRoutes.driver, { state: { from: "/carrier/dashboard" } });
+      return;
+    }
+    if (profile === "client") {
       toast({ title: "Demonstração", description: "Abrindo dados fictícios. Nenhuma conta foi criada." });
       navigate(profileRoutes[profile]);
       return;
@@ -191,12 +195,13 @@ export default function Register() {
             </div>
             <div>
               <CardTitle className="font-display text-3xl">
-                {profile === "company" ? "Cadastro empresarial" : "Explorar demonstração"}
+                {profile === "company" ? "Cadastro empresarial" : profile === "driver" ? "Acesso da transportadora" : "Explorar demonstração"}
               </CardTitle>
               <CardDescription className="mt-2 text-sm">
                 {profile === "company"
                   ? "Informe os dados da empresa para liberar o painel."
-                  : "Explore dados fictícios sem criar conta ou informar credenciais."}
+                  : profile === "driver" ? "Acesse as oportunidades e propostas da sua empresa com autenticação."
+                    : "Explore dados fictícios sem criar conta ou informar credenciais."}
               </CardDescription>
             </div>
           </CardHeader>
@@ -287,7 +292,7 @@ export default function Register() {
                     </Select>
                   </div>
                 </div>
-              ) : <AvisoDemonstracao />}
+              ) : profile === "driver" ? <p className="text-sm text-muted-foreground">Entre com a conta da sua empresa. O perfil de transportadora precisa estar habilitado pela administração.</p> : <AvisoDemonstracao />}
 
               {profile === "company" && <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

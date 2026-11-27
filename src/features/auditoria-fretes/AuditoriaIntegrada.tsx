@@ -2,6 +2,8 @@ import { EstadoOperacoesFrete } from "./components/EstadoOperacoesFrete";
 import { FinanceiroFrete, DivergenciasFrete } from "./components/FinanceiroFrete";
 import { DocumentosFrete } from "./components/DocumentosFrete";
 import { HistoricoFrete } from "./components/HistoricoFrete";
+import { useEffect } from "react";
+import { ConvitesFrete } from "./components/ConvitesFrete";
 import { CotacoesFrete } from "./components/CotacoesFrete";
 import { ClipboardCheck, Plus, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +50,15 @@ export function AuditoriaIntegrada({
 }) {
   const painel = usePainelAuditoriaIntegrada(servico);
   const { dados } = painel;
+  const { atualizarDetalhe, executando } = dados;
+  const idAberto = painel.detalhesAbertos ? dados.idSelecionado : null;
+  useEffect(() => {
+    if (!idAberto || executando) return;
+    const atualizar = () => { if (document.visibilityState === "visible") void atualizarDetalhe(idAberto); };
+    const intervalo = window.setInterval(atualizar, 15000);
+    window.addEventListener("focus", atualizar);
+    return () => { window.clearInterval(intervalo); window.removeEventListener("focus", atualizar); };
+  }, [idAberto, executando, atualizarDetalhe]);
   const frete =
     dados.detalhe?.id === dados.idSelecionado ? dados.detalhe : null;
   const encerrado =
@@ -423,6 +434,10 @@ export function AuditoriaIntegrada({
                   </p>
                 </TabsContent>
                 <TabsContent value="Cotações" className="space-y-4">
+                  <Button variant="outline" disabled={dados.executando || dados.carregandoDetalhe} onClick={() => void dados.atualizarDetalhe(frete.id)}>Atualizar cotações e convites</Button>
+                  <ConvitesFrete key={`convites:${frete.id}`} frete={frete} podeConvidar={painel.acoes.cotacao}
+                    executando={dados.executando} consultar={dados.consultarTransportadoras}
+                    enviar={ids => dados.executar(integracao => integracao.convidarTransportadoras(frete.id, ids), undefined, "Envio de convites")} />
                   <CotacoesFrete key={frete.id} cotacoes={frete.cotacoes} podeGerenciar={painel.acoes.cotacao}
                     executando={dados.executando} erro={dados.erroComando}
                     registrar={() => painel.definirCotacaoAberta(true)} aprovar={painel.aprovarCotacao}

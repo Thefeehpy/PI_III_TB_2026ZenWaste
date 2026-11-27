@@ -59,7 +59,6 @@ const App = () => (
                   <Route path="/" element={<Index />} />
                   <Route path="/login" element={<Login />} />
                   <Route path="/register" element={<Register />} />
-                  <Route path="/carrier/dashboard" element={<CarrierDashboard />} />
                   <Route path="/driver/deliveries" element={<DriverDeliveries />} />
                   <Route path="/delivery-signature/:orderNumber" element={<ClientDeliverySignature />} />
 
@@ -77,6 +76,7 @@ const App = () => (
                   </Route>
 
                   <Route element={<ProtectedRoute />}>
+                    <Route path="/carrier/dashboard" element={<CarrierDashboard />} />
                     {/* Dashboard (Sidebar layout) */}
                     <Route path="/dashboard" element={<DashboardLayout />}>
                       <Route index element={<Dashboard />} />
