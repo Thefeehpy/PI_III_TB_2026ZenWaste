@@ -1,6 +1,7 @@
 """Autorização por participação real no frete, sem depender de JWT ou DRF."""
 
 from app.excecoes import ErroRegraNegocio
+from empresas.models import PapelEmpresa
 
 
 class ErroAcessoFrete(ErroRegraNegocio):
@@ -28,3 +29,14 @@ def exigir_gestao_frete(empresa, frete):
 def exigir_confirmacao_entrega(empresa, frete):
     if not empresa or not empresa.ativo or frete.empresa_compradora_id != empresa.pk:
         raise ErroAcessoFrete("Somente a empresa compradora pode confirmar o recebimento.")
+
+
+def exigir_transportadora(empresa):
+    if not empresa or not empresa.ativo or not empresa.papeis.filter(codigo=PapelEmpresa.Codigo.TRANSPORTADORA).exists():
+        raise ErroAcessoFrete("Esta operação exige uma empresa ativa com o papel de transportadora.")
+
+
+def exigir_envio_cotacao(empresa, frete):
+    exigir_transportadora(empresa)
+    if not frete.convites.filter(transportadora=empresa).exists():
+        raise ErroAcessoFrete("A transportadora precisa de um convite para enviar sua cotação.")

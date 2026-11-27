@@ -30,7 +30,8 @@ describe("fronteira das demonstrações", () => {
   });
   it("simula proposta e não comunica envio operacional", () => {
     abrir("/carrier/dashboard");
-    fireEvent.click(screen.getAllByRole("button", { name: "Ver mais" })[0]);
+    fireEvent.change(screen.getByLabelText("Valor total do frete"), { target: { value: "1.250,00" } });
+    fireEvent.change(screen.getByLabelText("Prazo de entrega (dias)"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Simular proposta" }));
     expect(screen.getByRole("button", { name: "Proposta simulada" })).toBeDisabled();
     expect(screen.queryByText("Proposta enviada")).not.toBeInTheDocument();

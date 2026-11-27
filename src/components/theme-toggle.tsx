@@ -44,6 +44,7 @@ export function ThemeToggle({ className }: { className?: string }) {
               selected && "shadow-sm",
             )}
             onClick={() => setTheme(option.value)}
+            aria-label={option.label}
             aria-pressed={selected}
           >
             <Icon className="h-4 w-4" />

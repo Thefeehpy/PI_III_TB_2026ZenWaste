@@ -22,11 +22,11 @@ from fretes import serializers as contratos
 from fretes.consultas import obter_frete_empresa, quantidade_alocada_pedido
 from fretes.dominio import ConferenciaFrete, situacao_apos_conferencia
 from fretes.models import (
-    ConfirmacaoEntrega, CotacaoFrete, DemandaTransporte, DivergenciaFrete,
+    ConfirmacaoEntrega, ConviteCotacaoFrete, CotacaoFrete, DemandaTransporte, DivergenciaFrete,
     DocumentoCTe, Frete, HistoricoFrete,
 )
 from fretes.permissoes import (
-    ErroAcessoFrete, ErroFreteNaoEncontrado, exigir_confirmacao_entrega, exigir_gestao_frete,
+    ErroAcessoFrete, ErroFreteNaoEncontrado, exigir_confirmacao_entrega, exigir_envio_cotacao, exigir_gestao_frete,
 )
 
 
@@ -94,6 +94,7 @@ def _bloquear_frete(empresa, identificador):
     if not (
         empresa.pk in (frete.empresa_vendedora_id, frete.empresa_compradora_id, frete.transportadora_id)
         or frete.cotacoes.filter(transportadora=empresa).exists()
+        or frete.convites.filter(transportadora=empresa).exists()
     ):
         raise ErroFreteNaoEncontrado("Frete não encontrado para esta empresa.")
     return frete
@@ -185,6 +186,30 @@ def _registrar_cotacao(frete, autora, dados):
         **{campo: dados[campo] for campo in ("valor", "prazo_dias", "observacao")},
     ))
     return {"cotacao_id": str(cotacao.pk), "transportadora_id": transportadora.pk}
+
+
+def _convidar_transportadoras(frete, autora, dados):
+    _exigir_situacao(frete, Frete.Situacao.EM_COTACAO)
+    if frete.modalidade != Frete.Modalidade.COTAR:
+        raise ErroConflito("Somente fretes na modalidade cotar aceitam convites.")
+    transportadoras = [_empresa_elegivel(pk, PapelEmpresa.Codigo.TRANSPORTADORA) for pk in dados["transportadoras_ids"]]
+    for transportadora in transportadoras:
+        if transportadora.pk in (frete.empresa_vendedora_id, frete.empresa_compradora_id):
+            raise ErroRegraNegocio("As partes comerciais não podem ser convidadas para cotar o próprio frete.")
+        if not frete.convites.filter(transportadora=transportadora).exists():
+            _salvar(ConviteCotacaoFrete(frete=frete, transportadora=transportadora, convidada_por=autora))
+    return {"transportadoras_ids": dados["transportadoras_ids"]}
+
+
+def _enviar_cotacao(frete, autora, dados):
+    _exigir_situacao(frete, Frete.Situacao.EM_COTACAO)
+    if frete.modalidade != Frete.Modalidade.COTAR:
+        raise ErroConflito("Este frete não está disponível para cotação.")
+    if frete.cotacoes.filter(transportadora=autora).exists():
+        raise ErroConflito("Esta transportadora já possui uma cotação para o frete.")
+    convite = frete.convites.get(transportadora=autora)
+    cotacao = _salvar(CotacaoFrete(frete=frete, transportadora=autora, convite=convite, **dados))
+    return {"cotacao_id": str(cotacao.pk), "transportadora_id": autora.pk}
 
 
 def _aprovar_cotacao(frete, autora, dados):
@@ -299,6 +324,8 @@ def _publicar_demanda(frete, autora, dados):
 COMANDOS = {
     "classificar": (contratos.SerializadorClassificacaoFrete, _classificar),
     "cotacoes": (contratos.SerializadorRegistroCotacao, _registrar_cotacao),
+    "convidar-transportadoras": (contratos.SerializadorConvitesCotacao, _convidar_transportadoras),
+    "enviar-cotacao": (contratos.SerializadorEnvioCotacao, _enviar_cotacao),
     "aprovar-cotacao": (contratos.SerializadorAprovacaoCotacao, _aprovar_cotacao),
     "registrar-cte": (contratos.SerializadorRegistroCTe, _registrar_cte),
     "resolver-divergencia": (contratos.SerializadorJustificativaFrete, _resolver_divergencia),
@@ -320,6 +347,8 @@ def executar_comando_frete(empresa, identificador, acao, entrada, chave_idempote
     frete = _bloquear_frete(autora, identificador)
     if acao == "confirmar-entrega":
         exigir_confirmacao_entrega(autora, frete)
+    elif acao == "enviar-cotacao":
+        exigir_envio_cotacao(autora, frete)
     else:
         exigir_gestao_frete(autora, frete)
     if anterior:

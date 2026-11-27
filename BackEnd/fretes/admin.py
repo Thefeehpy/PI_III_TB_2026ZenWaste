@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from fretes.models import ConfirmacaoEntrega, CotacaoFrete, DemandaTransporte, DivergenciaFrete, DocumentoCTe, Frete, HistoricoFrete
+from fretes.models import ConfirmacaoEntrega, ConviteCotacaoFrete, CotacaoFrete, DemandaTransporte, DivergenciaFrete, DocumentoCTe, Frete, HistoricoFrete
 
 
 class AdministracaoAuditoriaSomenteLeitura(admin.ModelAdmin):
@@ -28,5 +28,5 @@ class AdministracaoFrete(AdministracaoAuditoriaSomenteLeitura):
     search_fields = ("numero_pedido", "material")
 
 
-for modelo in (CotacaoFrete, DocumentoCTe, DivergenciaFrete, ConfirmacaoEntrega, HistoricoFrete, DemandaTransporte):
+for modelo in (ConviteCotacaoFrete, CotacaoFrete, DocumentoCTe, DivergenciaFrete, ConfirmacaoEntrega, HistoricoFrete, DemandaTransporte):
     admin.site.register(modelo, AdministracaoAuditoriaSomenteLeitura)

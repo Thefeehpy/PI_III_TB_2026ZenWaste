@@ -2,13 +2,13 @@
 
 from decimal import Decimal
 
-from django.db.models import DecimalField, F, Prefetch, Q, Sum, Value
+from django.db.models import DecimalField, Exists, F, OuterRef, Prefetch, Q, Sum, Value
 from django.db.models.functions import Coalesce
 
 from empresas.models import Empresa, PapelEmpresa
 from pedidos.models import Pedido
 
-from fretes.models import CotacaoFrete, Frete, HistoricoFrete
+from fretes.models import ConviteCotacaoFrete, CotacaoFrete, Frete, HistoricoFrete
 from fretes.permissoes import ErroFreteNaoEncontrado
 
 
@@ -26,13 +26,42 @@ def listar_fretes_empresa(empresa):
         return consulta.none()
     consulta = consulta.filter(
         Q(empresa_vendedora=empresa) | Q(empresa_compradora=empresa)
-        | Q(transportadora=empresa) | Q(cotacoes__transportadora=empresa),
+        | Q(transportadora=empresa) | Q(cotacoes__transportadora=empresa)
+        | Q(convites__transportadora=empresa, convites__transportadora__papeis__codigo=PapelEmpresa.Codigo.TRANSPORTADORA),
+        # A relação de convite não torna a transportadora gestora do processo.
     ).distinct()
     return consulta.select_related("pedido", "empresa_vendedora", "empresa_compradora", "transportadora", "entrega", "entrega__empresa_confirmadora").prefetch_related(
         Prefetch("cotacoes", queryset=CotacaoFrete.objects.select_related("transportadora")),
+        Prefetch("convites", queryset=ConviteCotacaoFrete.objects.select_related("transportadora")),
         "documentos", "divergencias", "divergencias__empresa_resolvedora", "demandas",
         Prefetch("historico", queryset=HistoricoFrete.objects.select_related("autora")),
     )
+
+
+def listar_fretes_portal_transportadora(empresa):
+    """Uma linha por frete; Exists evita multiplicar contagens por convites/propostas."""
+    return Frete.objects.annotate(
+        convite_proprio=Exists(ConviteCotacaoFrete.objects.filter(frete_id=OuterRef("pk"), transportadora=empresa)),
+        tem_cotacao_propria=Exists(CotacaoFrete.objects.filter(frete_id=OuterRef("pk"), transportadora=empresa)),
+    ).filter(Q(convite_proprio=True) | Q(tem_cotacao_propria=True) | Q(transportadora=empresa)).select_related(
+        "empresa_vendedora", "empresa_compradora", "transportadora", "entrega",
+    ).prefetch_related(
+        Prefetch("cotacoes", queryset=CotacaoFrete.objects.filter(transportadora=empresa).select_related("transportadora"), to_attr="cotacoes_proprias"),
+        "documentos", "divergencias",
+    )
+
+
+def secoes_portal_transportadora(empresa):
+    atribuida = Q(transportadora=empresa)
+    encerrado = Q(situacao=Frete.Situacao.CANCELADO) | Q(entrega__isnull=False)
+    return {
+        "oportunidades": Q(convite_proprio=True, tem_cotacao_propria=False, modalidade=Frete.Modalidade.COTAR, situacao=Frete.Situacao.EM_COTACAO),
+        "cotacoes": Q(tem_cotacao_propria=True, situacao=Frete.Situacao.EM_COTACAO),
+        "contratados": atribuida & ~encerrado,
+        # Recebimento físico e encerramento da auditoria são independentes.
+        "historico": (atribuida & encerrado) | (Q(tem_cotacao_propria=True) & ~Q(situacao=Frete.Situacao.EM_COTACAO) & ~atribuida),
+        "recebimentos_pendentes": atribuida & Q(retirado_em__isnull=False, entrega__isnull=True) & ~Q(situacao=Frete.Situacao.CANCELADO),
+    }
 
 
 def obter_frete_empresa(empresa, identificador):
