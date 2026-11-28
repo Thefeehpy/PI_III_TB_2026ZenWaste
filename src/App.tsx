@@ -34,6 +34,7 @@ const CheckoutPayment = lazy(() => import("./pages/CheckoutPayment"));
 const CheckoutPix = lazy(() => import("./pages/CheckoutPix"));
 const OrderDetails = lazy(() => import("./pages/OrderDetails"));
 const Orders = lazy(() => import("./pages/Orders"));
+const RelatorioESG = lazy(() => import("./pages/RelatorioESG"));
 
 const queryClient = new QueryClient();
 
@@ -85,6 +86,7 @@ const App = () => (
                       <Route path="ads" element={<MyAds />} />
                       <Route path="freight-audit" element={<FreightAudit />} />
                       <Route path="mtr" element={<PaginaMTR />} />
+                      <Route path="esg" element={<Suspense fallback={<PaymentLoading />}><RelatorioESG /></Suspense>} />
                       <Route path="create-ad" element={<CreateAd />} />
                     </Route>
                   </Route>

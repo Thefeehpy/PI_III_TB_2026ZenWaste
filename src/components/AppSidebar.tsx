@@ -1,4 +1,4 @@
-import { ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, TrendingUp, ShoppingBag, LogOut, Truck } from "lucide-react";
+import { ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, TrendingUp, ShoppingBag, LogOut, Truck, Leaf } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -20,6 +20,7 @@ import {
 const dashboardItems = [
   { title: "Visão Geral", url: "/dashboard", icon: LayoutDashboard },
   { title: "Estoque", url: "/dashboard/inventory", icon: Package },
+  { title: "Relatórios ESG", url: "/dashboard/esg", icon: Leaf },
   { title: "Reservas", url: "/dashboard/reservations", icon: ClipboardCheck },
   { title: "Auditoria de Fretes", url: "/dashboard/freight-audit", icon: Truck },
   { title: "MTR Inteligente", url: "/dashboard/mtr", icon: ClipboardCheck },

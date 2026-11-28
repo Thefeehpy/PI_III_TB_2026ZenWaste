@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'pedidos',
     'fretes.apps.ConfiguracaoFretes',
     'mtr.apps.ConfiguracaoMTR',
+    'esg',
 ]
 
 # Apenas MOCK é implementado. A fábrica rejeita qualquer provedor real.
