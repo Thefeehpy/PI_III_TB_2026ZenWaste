@@ -229,6 +229,20 @@ export function useConsultaAuditoriaApi(
     [aplicar, servico, sessao],
   );
 
+  const atualizarDetalhe = useCallback(async (id: string) => {
+    if (comandoEmAndamento.current === sessao) return;
+    const sequencia = ++sequenciaDetalhe.current;
+    try {
+      const detalhe = await servico.obter(id);
+      if (sequencia === sequenciaDetalhe.current && selecaoAtual.current === id && comandoEmAndamento.current !== sessao)
+        aplicar(anterior => ({ ...anterior, detalhe, erroDetalhe: null }));
+    } catch (falha) {
+      if (sequencia !== sequenciaDetalhe.current) return;
+      if (ativa.current === sessao && falha instanceof ErroApi && falha.status === 401) sessaoInvalida.current?.();
+      aplicar(anterior => ({ ...anterior, erroDetalhe: mensagemFalha(falha, "Não foi possível atualizar as cotações.") }));
+    }
+  }, [aplicar, servico, sessao]);
+
   const executar = useCallback(
     async (
       comando: (
@@ -329,6 +343,7 @@ export function useConsultaAuditoriaApi(
   return {
     ...dados,
     abrirDetalhe,
+    atualizarDetalhe,
     adotarDetalhe: (detalhe: FreteDetalheDTO) => {
       if (ativa.current !== sessao) return;
       ++sequenciaDetalhe.current;

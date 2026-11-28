@@ -23,7 +23,7 @@ function abrir(cadastro = false) {
     <Route path={cadastro ? "/register" : "/login"} element={cadastro ? <Register /> : <Login />} />
     <Route path="/dashboard" element={<p>Painel autenticado</p>} />
     <Route path="/login" element={<p>Destino login</p>} />
-    <Route path="/carrier/dashboard" element={<p>Demo transportadora</p>} />
+    <Route path="/carrier/dashboard" element={<p>Portal transportadora</p>} />
     <Route path="/delivery-signature/5842" element={<p>Demo canhoto</p>} />
   </Routes></MemoryRouter>);
 }
@@ -39,6 +39,15 @@ function preencher(cadastro = false) {
 }
 
 describe("submissão dos formulários empresariais", () => {
+  it("autentica a transportadora antes de abrir o portal real", async () => {
+    mocks.login.mockResolvedValue({ success: true }); abrir();
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cotações/ })); preencher();
+    fireEvent.click(screen.getByRole("button", { name: "Entrar como transportadora" }));
+    await screen.findByText("Portal transportadora");
+    expect(mocks.login).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Aviso de demonstração")).not.toBeInTheDocument();
+  });
+
   it.each([false, true])("bloqueia repetição e permite recuperar falha (cadastro=%s)", async (cadastro) => {
     const primeira = promessaControlada<{ success: boolean; message?: string }>();
     const executar = cadastro ? mocks.register : mocks.login;
@@ -81,12 +90,12 @@ describe("submissão dos formulários empresariais", () => {
 
   it.each([false, true])("abre demo sem pedir senha nem chamar autenticação (cadastro=%s)", async (cadastro) => {
     abrir(cadastro);
-    fireEvent.click(screen.getByRole("button", { name: /Entregador \/ Transportador/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Cliente/ }));
     expect(screen.getByLabelText("Aviso de demonstração")).toHaveTextContent("dados fictícios");
     expect(screen.queryByLabelText("Senha", { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("E-mail")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Abrir demonstração da transportadora" }));
-    await screen.findByText("Demo transportadora");
+    fireEvent.click(screen.getByRole("button", { name: "Abrir demonstração do canhoto" }));
+    await screen.findByText("Demo canhoto");
     expect(mocks.login).not.toHaveBeenCalled(); expect(mocks.register).not.toHaveBeenCalled();
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Demonstração" }));
   });

@@ -38,6 +38,7 @@ export interface IndicadoresFretesDTO {
 }
 
 export interface FreteDTO {
+  contratacao_compra?: { situacao: string; expira_em: string; condicoes_carga: string; contratante: string; entrega_informada: boolean; mtr: { draftId?: string; documentAvailable: boolean; status: string; number: string | null; receiptStatus?: string; quantity?: string; unit?: string } } | null;
   id: string;
   pedido_id: string | null;
   numero_pedido: string;
@@ -116,6 +117,7 @@ export interface EventoHistoricoFreteDTO {
 }
 
 export interface FreteDetalheDTO extends FreteDTO {
+  convites?: { id: string; transportadora: EmpresaFreteDTO; criado_em: string }[];
   cotacoes: CotacaoFreteDTO[];
   documento: DocumentoFreteDTO | null;
   documentos: DocumentoFreteDTO[];
@@ -131,6 +133,29 @@ export interface FreteDetalheDTO extends FreteDTO {
     ressalva: string;
     assinatura_registrada: boolean;
   } | null;
+}
+
+export interface FretePortalDTO extends FreteDTO {
+  cotacao_propria: CotacaoFreteDTO | null;
+  situacao_cotacao: "em_analise" | "aguardando_pagamento" | "aprovada" | "nao_selecionada" | "cancelada" | null;
+  retirada_registrada: boolean | null;
+  pode_enviar_cotacao: boolean;
+}
+
+export interface ConsultaPortalDTO {
+  secao: "oportunidades" | "cotacoes" | "contratados" | "historico";
+  pagina: number;
+  tamanho_pagina: number;
+  busca: string;
+  material: string;
+  entrega_ate: string;
+}
+
+export interface ListaPortalDTO {
+  resultados: FretePortalDTO[];
+  paginacao: PaginacaoFretesDTO;
+  materiais: string[];
+  indicadores: { aguardando_cotacao: number; propostas_em_analise: number; fretes_contratados: number; recebimentos_pendentes: number };
 }
 
 export interface DemandaFreteDTO {

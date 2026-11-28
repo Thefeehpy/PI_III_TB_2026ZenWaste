@@ -173,12 +173,18 @@ class Frete(models.Model):
 
     @property
     def pode_registrar_retirada(self):
+        t = getattr(self, "contratacao_pedido", None) if not self._state.adding else None
+        if t:
+            return t.situacao == "contratado" and self.situacao != self.Situacao.CANCELADO and self.retirado_em is None and not self.recebimento_confirmado
         return pode_registrar_retirada(
             self.situacao, self.retirado_em, recebimento_confirmado=self.recebimento_confirmado,
         )
 
     @property
     def pode_confirmar_entrega(self):
+        t = getattr(self, "contratacao_pedido", None) if not self._state.adding else None
+        if t:
+            return t.situacao == "contratado" and self.situacao != self.Situacao.CANCELADO and bool(t.entrega_informada_em) and not self.recebimento_confirmado
         return pode_confirmar_recebimento(
             self.situacao, recebimento_confirmado=self.recebimento_confirmado,
         )
@@ -215,10 +221,35 @@ class Frete(models.Model):
         return f"Frete {self.id} — {self.numero_pedido}"
 
 
+class ConviteCotacaoFrete(RegistroImutavel):
+    """Acesso explícito à oportunidade; não concede gestão comercial do frete."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False, db_column="id_convite_cotacao")
+    frete = models.ForeignKey(Frete, on_delete=models.PROTECT, related_name="convites", db_column="frete_id")
+    transportadora = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT, related_name="convites_cotacao", db_column="transportadora_id")
+    convidada_por = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT, related_name="convites_cotacao_enviados", db_column="convidada_por_id")
+    criado_em = models.DateTimeField(auto_now_add=True, db_column="criado_em")
+
+    class Meta:
+        ordering = ["criado_em", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["frete", "transportadora"], name="convite_unico_transportadora_frete"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.frete_id:
+            contratacao = getattr(self.frete, "contratacao_pedido", None)
+            responsavel = self.frete.empresa_compradora_id if contratacao else self.frete.empresa_vendedora_id
+            if self.convidada_por_id != responsavel:
+                raise ValidationError({"convidada_por": "O convite deve ser enviado pela contratante do frete."})
+
+
 class CotacaoFrete(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False, db_column="id_cotacao_frete")
     frete = models.ForeignKey(Frete, on_delete=models.PROTECT, related_name="cotacoes", db_column="frete_id")
     transportadora = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT, related_name="cotacoes_frete", db_column="transportadora_id")
+    convite = models.OneToOneField(ConviteCotacaoFrete, on_delete=models.PROTECT, null=True, blank=True, related_name="cotacao", db_column="convite_id")
     valor = models.DecimalField(max_digits=12, decimal_places=2, db_column="valor")
     prazo_dias = models.PositiveIntegerField(db_column="prazo_dias")
     observacao = models.CharField(max_length=1000, blank=True, default="", db_column="observacao")
@@ -232,6 +263,11 @@ class CotacaoFrete(models.Model):
             models.CheckConstraint(condition=Q(valor__gte=0), name="cotacao_valor_nao_negativo"),
             models.CheckConstraint(condition=Q(prazo_dias__gte=1), name="cotacao_prazo_positivo"),
         ]
+
+    def clean(self):
+        super().clean()
+        if self.convite_id and (self.convite.frete_id != self.frete_id or self.convite.transportadora_id != self.transportadora_id):
+            raise ValidationError({"convite": "A cotação deve corresponder ao frete e à transportadora convidados."})
 
 
 class DocumentoCTe(RegistroImutavel):

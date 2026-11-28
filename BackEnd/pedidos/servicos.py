@@ -149,6 +149,10 @@ def criar_pedido(empresa, dados, chave_idempotencia):
             "buyer": {"document": "O CNPJ do comprador deve corresponder a empresa autenticada."}
         })
     vendedora = produto.empresa
+    com_frete = dados.get("fulfillment") == "quote"
+    if com_frete:
+        from pedidos.fluxo_frete import exigir_homologacao
+        exigir_homologacao()
     pedido = Pedido.objects.create(
         numero=_gerar_numero_pedido(),
         empresa_compradora=empresa,
@@ -157,6 +161,7 @@ def criar_pedido(empresa, dados, chave_idempotencia):
         quantidade=quantidade,
         preco_unitario=anuncio.preco_final,
         valor_total=total,
+        modalidade_entrega="quote" if com_frete else "pickup",
         nome_comprador=compradora["name"],
         email_comprador=compradora["email"],
         documento_comprador=compradora["document"],
@@ -171,10 +176,13 @@ def criar_pedido(empresa, dados, chave_idempotencia):
         chave_idempotencia_criacao=chave,
         resumo_dados_criacao=resumo_dados,
         reserva_expira_em=timezone.now() + timedelta(
-            minutes=getattr(settings, 'MINUTOS_RESERVA_PEDIDO', 15)
+            minutes=getattr(settings, 'MINUTOS_COTACAO_PEDIDO', 1440) if com_frete else getattr(settings, 'MINUTOS_RESERVA_PEDIDO', 15)
         ),
     )
     _sincronizar_reserva_pedido(pedido)
+    if com_frete:
+        from pedidos.fluxo_frete import criar_transporte
+        criar_transporte(pedido, dados["destination"])
     return pedido
 
 
@@ -210,6 +218,8 @@ def _restabelecer_reserva_pedido(pedido):
         pedido.reserva_expira_em = timezone.now() + timedelta(
             minutes=getattr(settings, 'MINUTOS_RESERVA_PEDIDO', 30)
         )
+        if pedido.modalidade_entrega == "quote":
+            pedido.reserva_expira_em = min(pedido.reserva_expira_em, pedido.transporte.cotacoes_expiram_em)
     pedido.save(update_fields=['situacao', 'reserva_expira_em', 'atualizado_em'])
     _sincronizar_reserva_pedido(pedido)
 
@@ -241,6 +251,8 @@ def atualizar_situacao_pedido(pedido):
         if pedido.situacao == Pedido.Situacao.EXPIRADO:
             pedido.save(update_fields=['situacao', 'atualizado_em'])
             _sincronizar_reserva_pedido(pedido)
+            from pedidos.fluxo_frete import encerrar_transporte
+            encerrar_transporte(pedido)
     pedido.tentativas_pagamento = tentativas_pagamento
     return pedido
 
@@ -292,6 +304,9 @@ def _aplicar_resultado_pagamento(pedido, pagamento, resultado):
 
     pedido.save(update_fields=['metodo', 'parcelas', 'situacao', 'pago_em', 'atualizado_em'])
     _sincronizar_reserva_pedido(pedido)
+    if pedido.modalidade_entrega == "quote":
+        from pedidos.fluxo_frete import sincronizar_pagamento
+        sincronizar_pagamento(pedido)
     return pedido
 
 
@@ -306,6 +321,10 @@ def iniciar_pagamento(pedido_id, empresa, metodo, dados, chave_idempotencia, *, 
             raise ErroRegraNegocio({"message": "Pedido nao encontrado."})
         if pedido.cancelamento_solicitado:
             raise ErroConflito("O cancelamento deste pedido esta sendo processado.")
+
+        if pedido.modalidade_entrega == "quote":
+            from pedidos.fluxo_frete import validar_pagamento
+            validar_pagamento(pedido)
 
         pagamento = TentativaPagamento.objects.filter(pedido=pedido, chave_idempotencia=chave).first()
         if pagamento:
@@ -448,6 +467,8 @@ def cancelar_pedido(pedido_id, empresa, *, integracao=None):
         pedido.cancelamento_solicitado = False
         pedido.save(update_fields=['situacao', 'cancelamento_solicitado', 'atualizado_em'])
         _sincronizar_reserva_pedido(pedido)
+        from pedidos.fluxo_frete import encerrar_transporte
+        encerrar_transporte(pedido)
         return pedido
 
 

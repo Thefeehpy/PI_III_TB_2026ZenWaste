@@ -80,6 +80,8 @@ function CheckoutForm({ item }: { item: Anuncio }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [entrega, setEntrega] = useState<"pickup" | "quote">("pickup");
+  const [destino, setDestino] = useState("");
   const locked = useRef(false);
   const montado = useRef(true);
   useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
@@ -126,6 +128,7 @@ function CheckoutForm({ item }: { item: Anuncio }) {
       return;
     }
     setError("");
+    if (entrega === "quote" && !destino.trim()) { setError("Informe o endereço completo de entrega."); return; }
     setBusy(true);
     locked.current = true;
     try {
@@ -139,8 +142,9 @@ function CheckoutForm({ item }: { item: Anuncio }) {
           phone: buyer.phone.replace(/\D/g, ""),
         },
         idempotencyKey: requestKey.current,
+        ...(integrado ? { fulfillment: entrega, destination: destino.trim() } : {}),
       });
-      if (montado.current) navigate(`/checkout/payment/${order.id}`);
+      if (montado.current) navigate(order.shipping ? `/orders/${order.id}` : `/checkout/payment/${order.id}`);
     } catch (cause) {
       if (!montado.current) return;
       if (cause instanceof ErroApi) {
@@ -378,6 +382,14 @@ function CheckoutForm({ item }: { item: Anuncio }) {
               ))}
             </div>
           </PaymentPanel>
+          {integrado && <PaymentPanel title="Entrega do material">
+            <fieldset className="space-y-4">
+              <legend className="sr-only">Modalidade de entrega</legend>
+              <label className="flex items-center gap-3"><input type="radio" name="delivery" checked={entrega === "pickup"} onChange={() => { setEntrega("pickup"); requestKey.current = crypto.randomUUID(); }} />Retirada no local</label>
+              <label className="flex items-center gap-3"><input type="radio" name="delivery" checked={entrega === "quote"} onChange={() => { setEntrega("quote"); requestKey.current = crypto.randomUUID(); }} />Cotar transporte antes de pagar</label>
+              {entrega === "quote" && <div className="space-y-2"><Label htmlFor="shipping-destination">Endereço completo de entrega</Label><Input id="shipping-destination" maxLength={255} value={destino} onChange={e => { setDestino(e.target.value); requestKey.current = crypto.randomUUID(); }} required /><p className="text-sm text-muted-foreground">A vendedora confirma a carga. Você convida transportadoras, compara as propostas e revisa o total antes do pagamento de teste.</p></div>}
+            </fieldset>
+          </PaymentPanel>}
           <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-5">
             <input
               id="accept-order"
@@ -388,12 +400,11 @@ function CheckoutForm({ item }: { item: Anuncio }) {
             />
             <span className="text-sm leading-relaxed">
               Revisei os dados e estou ciente de que a compra considera{" "}
-              <strong>retirada em {item.location}</strong>, com frete contratado
-              separadamente, se necessário.
+              {entrega === "quote" ? "cotação de frete antes do pagamento. O total será revisado após a escolha da proposta." : <><strong>retirada em {item.location}</strong>, com frete contratado separadamente, se necessário.</>}
             </span>
           </label>
         </fieldset>
-        <OrderSummary item={item} quantity={validQuantity ? amount : 0}>
+        <OrderSummary item={item} quantity={validQuantity ? amount : 0} shipping={entrega === "quote" ? { materialCents: calculateTotal(item.price, validQuantity ? amount : 0), freightCents: 0, quoted: false, destination: destino || "Informe o endereço de entrega" } : undefined}>
           {error ? (
             <p
               role="alert"
@@ -407,7 +418,7 @@ function CheckoutForm({ item }: { item: Anuncio }) {
             disabled={busy || !validQuantity}
             className="h-12 w-full rounded-xl font-bold"
           >
-            {busy ? "Preparando pedido…" : "Ir para pagamento"}
+            {busy ? "Preparando pedido…" : entrega === "quote" ? "Solicitar cotação de frete" : "Ir para pagamento"}
             <ArrowRight />
           </Button>
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">

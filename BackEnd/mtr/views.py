@@ -23,6 +23,9 @@ class VisaoMTR(VisaoAPIZenWaste):
         self.empresa,erro=exigir_empresa(request)
         if erro is not None: raise s.ErroMTR('AUTENTICACAO_OBRIGATORIA','Autenticação empresarial obrigatória.',401)
         super().initial(request,*args,**kwargs)
+        from mtr.sigor.preparacao import carregar_metadata_runtime, carregar_liberacao_runtime
+        carregar_metadata_runtime()
+        carregar_liberacao_runtime()
 
     def entrada(self,tipo):
         obj=tipo(data=self.request.data); obj.is_valid(raise_exception=True)
@@ -87,7 +90,7 @@ class SessaoMTR(VisaoMTR):
 class ListaRascunhosMTR(VisaoMTR):
     def get(self,request):
         q=RascunhoMTR.objects.filter(empresa=self.empresa)
-        if request.query_params.get('tipo')=='HOMOLOGACAO_INDEPENDENTE':q=q.filter(frete__isnull=True)
+        if request.query_params.get('tipo')=='HOMOLOGACAO_INDEPENDENTE':q=q.filter(ambiente='HOMOLOGACAO')
         fid=request.query_params.get('frete_id')
         if fid:
             from uuid import UUID
@@ -103,7 +106,7 @@ class ListaRascunhosMTR(VisaoMTR):
 class DetalheRascunhoMTR(VisaoMTR):
     def get(self,request,id): return Response(s.rascunho_dto(s.rascunho_da_empresa(self.empresa,id)))
     def patch(self,request,id):
-        if s.rascunho_da_empresa(self.empresa,id).frete_id is None:
+        if s.rascunho_da_empresa(self.empresa,id).ambiente == 'HOMOLOGACAO':
             from mtr import operacional
             data=self.entrada(contratos.AlteracaoOperacionalMTR)
             return self.comando(f'operacional-salvar:{id}',data,lambda:operacional.salvar(self.empresa,id,data))
@@ -114,7 +117,7 @@ class DetalheRascunhoMTR(VisaoMTR):
 class ValidacaoMTR(VisaoMTR):
     def get(self,request,id):
         r=s.rascunho_da_empresa(self.empresa,id)
-        if r.frete_id is None:
+        if r.ambiente == 'HOMOLOGACAO':
             from mtr.operacional import validar
             return Response(validar(r))
         return Response(s.validar_rascunho(r))
@@ -123,7 +126,7 @@ class ValidacaoMTR(VisaoMTR):
 class RevisaoMTR(VisaoMTR):
     def post(self,request,id):
         op=self.operador('pode_revisar'); data=self.entrada(contratos.RevisaoRascunhoMTR)
-        if s.rascunho_da_empresa(self.empresa,id).frete_id is None:
+        if s.rascunho_da_empresa(self.empresa,id).ambiente == 'HOMOLOGACAO':
             from mtr.operacional import revisar
             return self.comando(f'operacional-revisar:{id}',data,lambda:revisar(self.empresa,id,data,op),op)
         return self.comando(f'revisar:{id}',data,lambda:s.revisar(self.empresa,id,data,op),op)
@@ -131,7 +134,7 @@ class RevisaoMTR(VisaoMTR):
 
 class PreparacaoMTR(VisaoMTR):
     def post(self,request,id):
-        if s.rascunho_da_empresa(self.empresa,id).frete_id is None:
+        if s.rascunho_da_empresa(self.empresa,id).ambiente == 'HOMOLOGACAO':
             from mtr.operacional import preparar
             op=self.operador('pode_autorizar');data=self.entrada(contratos.PreparacaoOperacionalMTR)
             return self.comando(f'operacional-preparar:{id}',data,lambda:preparar(self.empresa,id,data,op),op)

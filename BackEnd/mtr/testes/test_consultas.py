@@ -89,7 +89,7 @@ class TestesPrePreenchimentoMTR(CenarioFretes, TestCase):
         self.assertTrue(dados.obter("unidade_comercial").pendencias)
         self.assertIsNone(dados.obter("data_expedicao_prevista").valor)
 
-    def test_consulta_executa_somente_select_e_preserva_vinte_models(self):
+    def test_consulta_executa_somente_select_e_preserva_models_comerciais(self):
         frete = self.novo(pedido_id=str(self.pedido.pk), quantidade="7.000")
         modelos = [m for m in apps.get_models() if m._meta.app_label in {"empresas", "produtos", "anuncios", "pedidos", "fretes"}]
         def snapshot():
@@ -101,7 +101,8 @@ class TestesPrePreenchimentoMTR(CenarioFretes, TestCase):
         with connection.execute_wrapper(somente_leitura):
             dados = consultar_pre_preenchimento(self.vendedora.pk, frete.pk)
         self.assertEqual(snapshot(), antes)
-        self.assertEqual(len(modelos), 20)
+        self.assertIn("pedidos.TransportePedido", antes)
+        self.assertIn("fretes.ConviteCotacaoFrete", antes)
         texto = repr(asdict(dados))
         self.assertNotIn("hash-sintetico-sem-login", texto)
         self.assertNotIn("dados_assinatura", texto)

@@ -1,5 +1,7 @@
 # Auditoria de Fretes — API persistente
 
+Evolução de 23/11/2026: [backend do portal da transportadora](PORTAL_TRANSPORTADORA.md), com convites, envio autenticado de propostas e consulta das quatro seções. A migration nova foi preparada para validação isolada; não foi aplicada ao banco principal nesta evolução.
+
 Referência: 08/11/2026, America/Sao_Paulo.
 
 O backend implementa os comandos de fretes com PostgreSQL, histórico transacional,
@@ -24,7 +26,7 @@ Bearer da empresa -> view com autenticação explícita -> contrato de entrada
 | Arquivo | Responsabilidade |
 | --- | --- |
 | `dominio.py` | Conferência Decimal imutável e políticas de estado/logística. |
-| `models.py` | Sete entidades, relacionamentos, snapshots, constraints e proteção de registros históricos. |
+| `models.py` | Entidades de frete e convites, relacionamentos, snapshots, constraints e proteção de registros históricos. |
 | `validacoes.py` | Valores monetários, medidas e imagem PNG da assinatura. |
 | `servicos.py` | Casos de uso, autorização específica, locks, transações, idempotência e histórico. |
 | `consultas.py` | Participação no processo e quantidades disponíveis por Pedido. |
@@ -46,6 +48,7 @@ pagamentos, estoque ou comercialização.
 | --- | --- |
 | `Frete` | Zero ou um Pedido; vendedora e compradora obrigatórias e distintas; transportadora opcional; quantidade/unidade e dados da remessa. |
 | `CotacaoFrete` | N por Frete; proposta de Empresa transportadora; no máximo uma aprovada por Frete. |
+| `ConviteCotacaoFrete` | Convite explícito por frete/transportadora, enviado pela vendedora; no máximo uma resposta própria vinculada. |
 | `DocumentoCTe` | N versões por Frete; versão única; original não é sobrescrito. |
 | `DivergenciaFrete` | No máximo uma por documento original; snapshot de referência/cobrança/diferença; tipo de resolução e documento de correção. |
 | `ConfirmacaoEntrega` | No máximo uma por Frete; empresa confirmadora, assinatura, nome declarado e eventual ressalva. |
@@ -68,7 +71,7 @@ da consulta de alocação.
 
 ### Classificação
 
-- `cotar`: entra em `em_cotacao`; a vendedora registra propostas e aprova uma delas.
+- `cotar`: entra em `em_cotacao`; a vendedora pode registrar propostas ou convidar transportadoras para que enviem suas próprias cotações. A aprovação continua com a vendedora.
 - `contratado`: exige transportadora ativa com papel de transportadora e referência
   informada; entra em `aguardando_conferencia`, sem cotação artificial.
 - `retirada_cliente`: conforme a resposta do usuário, dispensa cotação e CT-e e

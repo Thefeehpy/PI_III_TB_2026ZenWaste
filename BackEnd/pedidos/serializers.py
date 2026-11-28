@@ -12,6 +12,13 @@ class SerializadorCriacaoPedido(serializers.Serializer):
         min_value=Decimal("0.001"),
     )
     buyer = serializers.DictField()
+    fulfillment = serializers.ChoiceField(choices=("pickup", "quote"), required=False)
+    destination = serializers.CharField(max_length=255, required=False)
+
+    def validate(self, dados):
+        if dados.get("fulfillment") == "quote" and not dados.get("destination", "").strip():
+            raise serializers.ValidationError({"destination": "Informe o endereço completo de entrega."})
+        return dados
 
     def validate_buyer(self, valor):
         campos = ("name", "email", "document", "phone")

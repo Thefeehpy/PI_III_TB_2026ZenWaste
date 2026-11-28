@@ -36,6 +36,10 @@ CHAVES_PRIMARIAS = {
     "fretes.HistoricoFrete": "id_historico_frete",
     "fretes.DemandaTransporte": "id_demanda_transporte",
 }
+CHAVES_PRIMARIAS_ATUAIS = {
+    **CHAVES_PRIMARIAS,
+    "fretes.ConviteCotacaoFrete": "id_convite_cotacao",
+}
 MIGRACOES_ANTERIORES = [
     ("empresas", "0003_empresa_unique_empresa_email_lower"),
     ("produtos", "0011_nomenclatura_portugues"),
@@ -53,14 +57,14 @@ MIGRACOES_PADRONIZACAO = [
 
 
 class TestesContratosPadronizacao(SimpleTestCase):
-    def test_as_vinte_pks_mantem_os_nomes_fisicos_originais(self):
-        for rotulo, coluna in CHAVES_PRIMARIAS.items():
+    def test_pks_mantem_os_nomes_fisicos_explicitos(self):
+        for rotulo, coluna in CHAVES_PRIMARIAS_ATUAIS.items():
             with self.subTest(model=rotulo):
                 self.assertEqual(apps.get_model(rotulo)._meta.pk.column, coluna)
 
     def test_fks_seguem_a_relacao_python_sem_colisoes(self):
         quantidade = 0
-        for rotulo in CHAVES_PRIMARIAS:
+        for rotulo in CHAVES_PRIMARIAS_ATUAIS:
             campos = apps.get_model(rotulo)._meta.local_fields
             self.assertEqual(len(campos), len({campo.column for campo in campos}))
             for campo in campos:
@@ -68,7 +72,7 @@ class TestesContratosPadronizacao(SimpleTestCase):
                     quantidade += 1
                     self.assertEqual(campo.column, campo.attname)
                     self.assertTrue(campo.column.endswith("_id"))
-        self.assertEqual(quantidade, 31)
+        self.assertEqual(quantidade, 35)
 
     def test_migrations_apenas_renomeiam_180_colunas_sem_tocar_nas_pks(self):
         carregador = MigrationLoader(None)
@@ -200,34 +204,24 @@ class TestesMigracaoPadronizacao(TransactionTestCase):
 
             # Compara apenas a padronizacao. Novas migrations dependentes (como
             # o MVP MTR) criam tabelas e FKs legitimamente e nao sao parte desta ida/volta.
-            MigrationExecutor(connection).migrate(MIGRACOES_PADRONIZACAO)
-            self.assertEqual(capturar_dados(apps), antes)
+            executor = MigrationExecutor(connection)
+            executor.migrate(MIGRACOES_PADRONIZACAO)
+            padronizados = executor.loader.project_state(MIGRACOES_PADRONIZACAO).apps
+            self.assertEqual(capturar_dados(padronizados), antes)
             self.assertEqual(capturar_estrutura(), estrutura)
             with connection.cursor() as cursor:
                 for rotulo in CHAVES_PRIMARIAS:
-                    modelo = apps.get_model(rotulo)
+                    modelo = padronizados.get_model(rotulo)
                     colunas = {coluna.name for coluna in connection.introspection.get_table_description(cursor, modelo._meta.db_table)}
                     self.assertEqual(colunas, {campo.column for campo in modelo._meta.local_fields})
 
-            for caminho, empresa in [
-                ("/api/auth/me/", "vendedora"), ("/api/inventory/items/", "vendedora"),
-                ("/api/marketplace/ads/", "vendedora"), ("/api/orders/", "compradora"),
-                (f"/api/orders/{identificadores['pedido']}/", "compradora"),
-                ("/api/fretes/", "vendedora"), (f"/api/fretes/{identificadores['frete']}/", "vendedora"),
-                ("/api/fretes/demandas/", "vendedora"), ("/api/fretes/pedidos-disponiveis/", "vendedora"),
-            ]:
-                cliente = APIClient()
-                cliente.credentials(HTTP_AUTHORIZATION="Bearer " + gerar_token(apps.get_model("empresas.Empresa").objects.get(pk=identificadores[empresa])))
-                resposta = cliente.get(caminho)
-                self.assertEqual(resposta.status_code, 200, caminho)
-            self.assertEqual(capturar_dados(apps), antes)
-            produto = apps.get_model("produtos.Produto")
+            produto = padronizados.get_model("produtos.Produto")
             for alteracao in ({"quantidade": -1}, {"empresa_id": 987654321}):
                 with self.assertRaises(IntegrityError), transaction.atomic():
                     produto.objects.filter(pk=identificadores["produto"]).update(**alteracao)
                     connection.check_constraints()
             with self.assertRaises(IntegrityError), transaction.atomic():
-                apps.get_model("empresas.PapelEmpresa").objects.create(codigo="vendedora", descricao="Duplicada")
+                padronizados.get_model("empresas.PapelEmpresa").objects.create(codigo="vendedora", descricao="Duplicada")
 
             # Collector historico acompanha o schema em teste, sem consultar
             # relacoes de apps adicionadas em migrations posteriores.
@@ -243,7 +237,23 @@ class TestesMigracaoPadronizacao(TransactionTestCase):
             self.assertEqual(capturar_dados(estado_revertido.apps), antes)
             self.assertEqual(capturar_estrutura(), estrutura)
             MigrationExecutor(connection).migrate(MIGRACOES_PADRONIZACAO)
-            self.assertEqual(capturar_dados(apps), antes)
+            self.assertEqual(capturar_dados(padronizados), antes)
             self.assertEqual(capturar_estrutura(), estrutura)
+
+            # A API atual exige todas as migrations atuais. A comparação histórica
+            # acima continua restrita às renomeações, sem incluir novos campos.
+            MigrationExecutor(connection).migrate(atuais)
+            for caminho, empresa in [
+                ("/api/auth/me/", "vendedora"), ("/api/inventory/items/", "vendedora"),
+                ("/api/marketplace/ads/", "vendedora"), ("/api/orders/", "compradora"),
+                (f"/api/orders/{identificadores['pedido']}/", "compradora"),
+                ("/api/fretes/", "vendedora"), (f"/api/fretes/{identificadores['frete']}/", "vendedora"),
+                ("/api/fretes/demandas/", "vendedora"), ("/api/fretes/pedidos-disponiveis/", "vendedora"),
+            ]:
+                cliente = APIClient()
+                cliente.credentials(HTTP_AUTHORIZATION="Bearer " + gerar_token(apps.get_model("empresas.Empresa").objects.get(pk=identificadores[empresa])))
+                resposta = cliente.get(caminho)
+                self.assertEqual(resposta.status_code, 200, caminho)
+            self.assertEqual(capturar_dados(padronizados), antes)
         finally:
             MigrationExecutor(connection).migrate(atuais)

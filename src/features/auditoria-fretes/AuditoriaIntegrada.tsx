@@ -2,6 +2,9 @@ import { EstadoOperacoesFrete } from "./components/EstadoOperacoesFrete";
 import { FinanceiroFrete, DivergenciasFrete } from "./components/FinanceiroFrete";
 import { DocumentosFrete } from "./components/DocumentosFrete";
 import { HistoricoFrete } from "./components/HistoricoFrete";
+import { useEffect } from "react";
+import { ConvitesFrete } from "./components/ConvitesFrete";
+import { CargaCompra } from "./components/CargaCompra";
 import { CotacoesFrete } from "./components/CotacoesFrete";
 import { ClipboardCheck, Plus, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -49,6 +52,15 @@ export function AuditoriaIntegrada({
 }) {
   const painel = usePainelAuditoriaIntegrada(servico);
   const { dados } = painel;
+  const { atualizarDetalhe, executando } = dados;
+  const idAberto = painel.detalhesAbertos ? dados.idSelecionado : null;
+  useEffect(() => {
+    if (!idAberto || executando) return;
+    const atualizar = () => { if (document.visibilityState === "visible") void atualizarDetalhe(idAberto); };
+    const intervalo = window.setInterval(atualizar, 15000);
+    window.addEventListener("focus", atualizar);
+    return () => { window.clearInterval(intervalo); window.removeEventListener("focus", atualizar); };
+  }, [idAberto, executando, atualizarDetalhe]);
   const frete =
     dados.detalhe?.id === dados.idSelecionado ? dados.detalhe : null;
   const encerrado =
@@ -332,7 +344,7 @@ export function AuditoriaIntegrada({
                   </span>
                 )}
               </div>
-              {gerenciar && (
+              {gerenciar && !frete.contratacao_compra && (
                 <div className="flex flex-wrap gap-2">
                   {frete.situacao === "aguardando_classificacao" && (
                     <Button
@@ -363,9 +375,10 @@ export function AuditoriaIntegrada({
                   )}
                 </div>
               )}
-              {frete.situacao === "aguardando_classificacao" && <p role="status" className="rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">Cadastro confirmado. A classificação ainda está pendente. Use Classificar frete para continuar; o cadastro não será reenviado.</p>}
+              {!frete.contratacao_compra && frete.situacao === "aguardando_classificacao" && <p role="status" className="rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">Cadastro confirmado. A classificação ainda está pendente. Use Classificar frete para continuar; o cadastro não será reenviado.</p>}
               {estadoOperacoes}
               {dados.erroComando && !painel.classificacaoAberta && !painel.cotacaoAberta && !painel.publicacaoAberta && !painel.operacoes.retirada.aberto && !painel.documentoAberto && !painel.tratativaAberta && !painel.entregaAberta && !painel.resolucaoAberta && !painel.cancelamentoAberto && <p role="alert" className="text-sm text-destructive">{dados.erroComando}</p>}
+              <CargaCompra key={frete.id} frete={frete} busy={dados.executando} salvar={carga => { void dados.executar(api => api.prepararCarga(frete.id, carga)); }} />
               <Tabs defaultValue="resumo">
                 <TabsList className="flex h-auto flex-wrap justify-start rounded-2xl">
                   {(
@@ -423,6 +436,10 @@ export function AuditoriaIntegrada({
                   </p>
                 </TabsContent>
                 <TabsContent value="Cotações" className="space-y-4">
+                  <Button variant="outline" disabled={dados.executando || dados.carregandoDetalhe} onClick={() => void dados.atualizarDetalhe(frete.id)}>Atualizar cotações e convites</Button>
+                  <ConvitesFrete key={`convites:${frete.id}`} frete={frete} podeConvidar={painel.acoes.cotacao}
+                    executando={dados.executando} consultar={dados.consultarTransportadoras}
+                    enviar={ids => dados.executar(integracao => integracao.convidarTransportadoras(frete.id, ids), undefined, "Envio de convites")} />
                   <CotacoesFrete key={frete.id} cotacoes={frete.cotacoes} podeGerenciar={painel.acoes.cotacao}
                     executando={dados.executando} erro={dados.erroComando}
                     registrar={() => painel.definirCotacaoAberta(true)} aprovar={painel.aprovarCotacao}

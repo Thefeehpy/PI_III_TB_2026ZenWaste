@@ -7,7 +7,8 @@ export const servicoPedidos = {
     return requisitar<PaymentOrder>("/orders/", {
       method: "POST",
       headers: { "Idempotency-Key": entrada.idempotencyKey },
-      body: JSON.stringify({ listingId: entrada.listing.id, quantity: entrada.quantity, buyer: entrada.buyer }),
+      body: JSON.stringify({ listingId: entrada.listing.id, quantity: entrada.quantity, buyer: entrada.buyer,
+        ...(entrada.fulfillment ? { fulfillment: entrada.fulfillment, destination: entrada.destination } : {}) }),
     });
   },
 

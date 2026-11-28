@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'pedidos',
     'fretes.apps.ConfiguracaoFretes',
     'mtr.apps.ConfiguracaoMTR',
+    'esg',
 ]
 
 # Apenas MOCK é implementado. A fábrica rejeita qualquer provedor real.
@@ -199,3 +200,4 @@ INTEGRACAO_PAGAMENTO = os.getenv('ZENWASTE_PAYMENT_GATEWAY', 'sandbox' if DEBUG 
 CLASSE_INTEGRACAO_PAGAMENTO = os.getenv('ZENWASTE_PAYMENT_GATEWAY_CLASS', '')
 SEGREDO_NOTIFICACAO_PAGAMENTO = os.getenv('ZENWASTE_PAYMENT_WEBHOOK_SECRET', '')
 MINUTOS_RESERVA_PEDIDO = int(os.getenv('ZENWASTE_ORDER_RESERVATION_MINUTES', '30'))
+MINUTOS_COTACAO_PEDIDO = int(os.getenv('ZENWASTE_QUOTE_RESERVATION_MINUTES', '1440'))

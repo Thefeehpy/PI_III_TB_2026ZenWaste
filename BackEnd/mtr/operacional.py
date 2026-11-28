@@ -34,6 +34,9 @@ def criar(empresa, dados):
 
 def conferir_contexto(r, dados, documento):
     if r.frete_id:
+        t = getattr(r.frete, 'contratacao_pedido', None)
+        if r.ambiente == 'HOMOLOGACAO' and (not t or t.situacao != 'contratado' or r.frete.pedido.situacao != 'paid'):
+            raise s.ErroMTR('PAGAMENTO_NECESSARIO','O manifesto exige pedido pago e transporte contratado.',422)
         a.conferir_transportador_frete(r.frete,dados,documento)
         return
     if r.ambiente!='HOMOLOGACAO':
@@ -77,7 +80,7 @@ def _contexto(c):
 
 def salvar(empresa,id,entrada):
     r=s.rascunho_da_empresa(empresa,id,True);s.versao(r,entrada['versao'])
-    if r.frete_id is not None:raise s.ErroMTR('FLUXO_INVALIDO','Utilize o contrato do frete existente.',400)
+    if r.ambiente != 'HOMOLOGACAO':raise s.ErroMTR('FLUXO_INVALIDO','Utilize o contrato do frete existente.',400)
     if r.estado!='RASCUNHO' or DespachoSIGOR.objects.filter(rascunho=r).exists():
         raise s.ErroMTR('SNAPSHOT_CONGELADO','Revisão aprovada ou intenção existente: os dados não podem ser alterados.')
     s.checar_campos(entrada['dados'],CAMPOS)
@@ -103,7 +106,7 @@ def _catalogo(r):
 def validar(r):
     cat=_catalogo(r)
     erros=validar_dados(r.dados,r.empresa.cnpj,catalogo=cat) if cat else {'resCodigoIbama':'Selecione um código e sua procedência no catálogo de referência.'}
-    try:conferir_contexto(r,r.dados,r.empresa.cnpj)
+    try:conferir_contexto(r,r.dados,r.dados.get('transportador_cnpj') if r.frete_id else r.empresa.cnpj)
     except s.ErroMTR:erros['participantes']='Confirme a empresa e a mesma unidade nos três papéis deste ensaio.'
     for campo in TIPOS.values():
         if not r.contexto.get('descricoes',{}).get(campo,'').strip():erros[campo]='Informe a descrição e fonte deste código. Não inferir pelo número.'
@@ -174,13 +177,14 @@ def detalhe(r):
     rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r).order_by('-criada_em').first()
     d=DespachoSIGOR.objects.filter(rascunho=r).first()
     dto=despacho_dto(d) if d else None
-    return {'id':str(r.pk),'tipo':'HOMOLOGACAO_INDEPENDENTE','frete_id':None,'ambiente':r.ambiente,
+    documento = getattr(r, 'documento_homologacao', None)
+    return {'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
         'versao':r.versao,'estado':r.estado,'dados':r.dados,'contexto':r.contexto,'criado_em':r.criado_em.isoformat(),
         'procedencia':procedencia(r),'revisao':{'id':str(rev.pk),'resumo':rev.resumo,
         'responsavel':rev.snapshot['responsavel']['nome']} if rev else None,
         'despacho':dto,'emissao_real_habilitada':bool(dto and dto['emissao_real_habilitada']),
-        'documento':{'disponivel':False,'motivo':'Documento oficial ainda não recuperado por operação autorizada.'},
+        'documento':{'disponivel':bool(documento and documento.pdf),'motivo':'PDF de homologação recuperado da CETESB.' if documento and documento.pdf else 'Documento oficial ainda não recuperado por operação autorizada.'},
         'eventos':[{'id':str(e.pk),'acao':e.acao,'criado_em':e.criado_em.isoformat(),'detalhes':e.detalhes} for e in r.eventos.order_by('criado_em','id')]}
 
 

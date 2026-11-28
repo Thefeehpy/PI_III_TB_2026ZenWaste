@@ -32,6 +32,16 @@ def provedor_ambiente(ref):
     """Chamado apenas em runtime autorizado. O Codex nao precisa ler valores reais."""
     if not isinstance(ref,str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',ref): raise ErroSeguro('CONFIGURACAO_PRIVADA_INVALIDA')
     try:
+        caminho = os.environ.get('MTR_SIGOR_CREDENCIAIS_ARQUIVO')
+        if caminho:
+            import json
+            from pathlib import Path
+            p = Path(caminho).expanduser().resolve()
+            repo = Path(__file__).resolve().parents[3]
+            if p.is_relative_to(repo) or not p.is_file() or p.stat().st_size > 16384: raise ValueError()
+            dado = json.loads(p.read_text(encoding='utf-8'))[ref]
+            if set(dado) != {'cpfCnpj','senha','unidade'} or not re.fullmatch('[0-9]{11}',dado['cpfCnpj']): raise ValueError()
+            return CredenciaisSIGOR(dado['cpfCnpj'],dado['senha'],dado['unidade'])
         return CredenciaisSIGOR(os.environ[ref+'_CPF_CNPJ'],os.environ[ref+'_SENHA'],os.environ[ref+'_UNIDADE'])
     except Exception: raise ErroSeguro('CONFIGURACAO_PRIVADA_INVALIDA') from None
 

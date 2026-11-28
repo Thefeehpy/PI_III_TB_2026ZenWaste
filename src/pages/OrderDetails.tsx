@@ -44,6 +44,7 @@ import {
   methodLabels,
 } from "@/lib/payment";
 import { cn } from "@/lib/utils";
+import { CompraComFrete } from "@/features/transportadora/CompraComFrete";
 
 export default function OrderDetails() {
   const { orderId } = useParams();
@@ -64,6 +65,7 @@ export default function OrderDetails() {
         message={error?.message ?? "Não foi possível localizar este pedido."}
       />
     );
+  if (order.shipping) return <CompraComFrete order={order} />;
   const paid = order.status === "paid";
   const canceled = order.status === "canceled";
   const failed = order.status === "failed";

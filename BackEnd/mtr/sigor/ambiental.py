@@ -175,7 +175,7 @@ def preparar_despacho(empresa,rascunho_id,dados,op):
     if r.frete_id is None:
         from mtr.operacional import exigir_ausencia_resultado_pendente
         exigir_ausencia_resultado_pendente(empresa)
-    if r.frete_id is None and dados.get('modo')=='HOMOLOGACAO' and not op.verificado_homologacao:
+    if r.ambiente=='HOMOLOGACAO' and dados.get('modo')=='HOMOLOGACAO' and not op.verificado_homologacao:
         raise ErroMTR('EVIDENCIAS_NAO_COMPROVADAS','Representação/habilitação individual precisa ser conferida antes de preparar homologação.',422)
     if dados.get('confirmar_preparacao') is not True or dados.get('modo') not in {'SIMULACAO','HOMOLOGACAO'}: raise ErroMTR('CONFIRMACAO_NECESSARIA','Autorize a preparação e informe seu modo.',422)
     if DespachoSIGOR.objects.filter(rascunho=r).exists(): raise ErroMTR('DESPACHO_EXISTENTE','Já existe intenção; consulte o estado antes de qualquer outra operação.')

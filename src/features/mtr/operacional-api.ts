@@ -26,19 +26,19 @@ export function lerPreparacaoControlada(raw: unknown): PreparacaoControlada {
   return v as unknown as PreparacaoControlada;
 }
 export interface ManifestoOperacional {
-  id: string; tipo: "HOMOLOGACAO_INDEPENDENTE"; ambiente: "HOMOLOGACAO"; frete_id: null;
+  id: string; tipo: "HOMOLOGACAO_INDEPENDENTE" | "HOMOLOGACAO_PEDIDO"; ambiente: "HOMOLOGACAO"; frete_id: string | null;
   empresa: { id: number; cnpj: string; razao_social: string }; versao: number; estado: string;
   dados: DadosAmbientais; contexto: ContextoOperacional; criado_em: string;
   revisao: { id: string; resumo: string; responsavel: string } | null; despacho: DespachoOperacional | null;
   eventos: { id: string; acao: string; criado_em: string }[];
-  documento: { disponivel: false; motivo: string }; emissao_real_habilitada: boolean;
+  documento: { disponivel: boolean; motivo: string }; emissao_real_habilitada: boolean;
 }
 const contrato = () => new Error("Resposta MTR incompatível. Consulte o comando original antes de criar outra intenção.");
 function objeto(v: unknown): Record<string, unknown> { if (!v || typeof v !== "object" || Array.isArray(v)) throw contrato(); return v as Record<string, unknown>; }
 function texto(v: unknown) { if (typeof v !== "string") throw contrato(); return v; }
 export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
   const v = objeto(raw);
-  if (v.tipo !== "HOMOLOGACAO_INDEPENDENTE" || v.ambiente !== "HOMOLOGACAO" || v.frete_id !== null || typeof v.emissao_real_habilitada !== "boolean") throw contrato();
+  if ((v.tipo !== "HOMOLOGACAO_INDEPENDENTE" && v.tipo !== "HOMOLOGACAO_PEDIDO") || v.ambiente !== "HOMOLOGACAO" || (v.tipo === "HOMOLOGACAO_INDEPENDENTE" ? v.frete_id !== null : typeof v.frete_id !== "string") || typeof v.emissao_real_habilitada !== "boolean") throw contrato();
   texto(v.id); texto(v.estado); texto(v.criado_em);
   if (!Number.isSafeInteger(v.versao) || Number(v.versao) < 1) throw contrato();
   const empresa = objeto(v.empresa); texto(empresa.cnpj); texto(empresa.razao_social);
@@ -60,7 +60,7 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
   }
   if(v.emissao_real_habilitada!==Boolean(v.despacho && objeto(v.despacho).emissao_real_habilitada))throw contrato();
   if (!Array.isArray(v.eventos)) throw contrato();
-  const doc = objeto(v.documento); if (doc.disponivel !== false) throw contrato(); texto(doc.motivo);
+  const doc = objeto(v.documento); if (typeof doc.disponivel !== "boolean" || (doc.disponivel && (!v.despacho || !objeto(v.despacho).emissao_oficial || objeto(v.despacho).simulado))) throw contrato(); texto(doc.motivo);
   return v as unknown as ManifestoOperacional;
 }
 const base = "/mtr";

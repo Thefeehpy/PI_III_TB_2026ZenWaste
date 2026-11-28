@@ -11,7 +11,7 @@ export function CotacoesFrete({ cotacoes, podeGerenciar, executando, erro, regis
 }) {
   const [selecionada, selecionar] = useState<CotacaoFreteDTO | null>(null);
   return <section aria-label="Propostas de transporte" className="space-y-4">
-    <p className="text-xs text-muted-foreground">Cotações cadastradas pela empresa vendedora. São exibidas somente as propostas disponibilizadas para este participante.</p>
+    <p className="text-xs text-muted-foreground">Propostas enviadas pelas transportadoras ou registradas pela vendedora. São exibidas somente as propostas disponibilizadas para este participante.</p>
     {podeGerenciar && <Button disabled={executando} onClick={registrar}>Registrar cotação</Button>}
     {!cotacoes.length && <p>Nenhuma cotação disponível para este participante.</p>}
     {cotacoes.map(c => <article key={c.id} className={`space-y-3 rounded-2xl border p-4 text-sm ${c.aprovada ? "border-primary bg-primary/5" : ""}`}>

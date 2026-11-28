@@ -84,9 +84,20 @@ class RascunhoMTR(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(versao__gte=1), name='mtr_rascunho_versao_positiva'),
-            models.CheckConstraint(condition=(models.Q(ambiente='MOCK',frete__isnull=False) | models.Q(ambiente='HOMOLOGACAO',frete__isnull=True)), name='mtr_origem_ambiente_coerentes'),
+            models.CheckConstraint(condition=(models.Q(ambiente='MOCK',frete__isnull=False) | models.Q(ambiente='HOMOLOGACAO')), name='mtr_origem_ambiente_coerentes'),
             models.CheckConstraint(condition=models.Q(estado__in=['RASCUNHO','APROVADO','PREPARADA','CONFIRMADA_SIMULADA','REJEITADA_SIMULADA','INDETERMINADA']), name='mtr_rascunho_estado_valido'),
         ]
+
+
+class DocumentoHomologacaoMTR(models.Model):
+    rascunho = models.OneToOneField(RascunhoMTR, on_delete=models.PROTECT, related_name="documento_homologacao")
+    pdf = models.BinaryField(null=True)
+    pdf_sha256 = models.CharField(max_length=64, blank=True)
+    recebimento_estado = models.CharField(max_length=24, default="pendente")
+    recebimento_chave = models.UUIDField(null=True)
+    recebimento_resumo = models.CharField(max_length=64, blank=True)
+    recebimento_operador = models.ForeignKey(OperadorMTR, on_delete=models.PROTECT, null=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
 
 
 class ConsultaImutavelMTR(models.QuerySet):

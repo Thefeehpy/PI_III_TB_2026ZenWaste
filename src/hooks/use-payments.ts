@@ -25,7 +25,7 @@ export function usePaymentOrder(id: string | undefined) {
     enabled: Boolean(id),
     retry: false,
     refetchInterval: (query) =>
-      query.state.data?.status === "pending" ? 5000 : false,
+      query.state.data?.status === "pending" ? 5000 : query.state.data?.shipping ? 15000 : false,
   });
   return { ...query, service, scope };
 }

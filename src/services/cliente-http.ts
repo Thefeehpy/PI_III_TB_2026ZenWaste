@@ -1,4 +1,4 @@
-const URL_API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
+export const URL_API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
 const CHAVE_TOKEN = "zenwaste.auth-token";
 export const EVENTO_SESSAO_ALTERADA = "zenwaste:sessao-alterada";
 

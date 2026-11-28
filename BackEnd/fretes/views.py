@@ -1,5 +1,7 @@
 """Adaptadores HTTP: autenticação explícita, contratos e paginação."""
 
+import uuid
+
 from django.core.paginator import InvalidPage, Paginator
 from django.db.models import Count, Q
 from rest_framework.response import Response
@@ -7,11 +9,13 @@ from rest_framework.response import Response
 from app.excecoes import ErroRegraNegocio
 from autenticacao.servicos import VisaoAPIZenWaste, exigir_empresa
 from empresas.models import Empresa, PapelEmpresa
-from fretes.consultas import listar_fretes_empresa, listar_pedidos_disponiveis, obter_frete_empresa
+from fretes.consultas import listar_fretes_empresa, listar_fretes_portal_transportadora, listar_pedidos_disponiveis, obter_frete_empresa, secoes_portal_transportadora
 from fretes.models import DemandaTransporte, Frete
+from fretes.permissoes import exigir_transportadora
 from fretes.serializers import (
     SerializadorConsultaFretes, SerializadorDemandaTransporte, SerializadorDetalheFrete,
     SerializadorEmpresaFrete, SerializadorFrete, SerializadorPedidoDisponivel,
+    SerializadorConsultaPortalTransportadora, SerializadorFretePortalTransportadora,
 )
 from fretes.servicos import criar_frete, executar_comando_frete
 
@@ -97,6 +101,39 @@ class VisaoListaFretes(VisaoFretes):
 class VisaoDetalheFrete(VisaoFretes):
     def get(self, requisicao, pk):
         return Response(self.detalhe(obter_frete_empresa(self.empresa, pk)))
+
+
+class VisaoPortalTransportadora(VisaoFretes):
+    def get(self, requisicao):
+        exigir_transportadora(self.empresa)
+        contrato = SerializadorConsultaPortalTransportadora(data=requisicao.query_params)
+        contrato.is_valid(raise_exception=True)
+        dados = contrato.validated_data
+        permitidos = listar_fretes_portal_transportadora(self.empresa)
+        secoes = secoes_portal_transportadora(self.empresa)
+        consulta = permitidos.filter(secoes[dados["secao"]])
+        materiais = list(consulta.order_by("material").values_list("material", flat=True).distinct())
+        if dados.get("busca"):
+            busca = dados["busca"]
+            condicao = Q(numero_pedido__icontains=busca) | Q(origem__icontains=busca) | Q(destino__icontains=busca) | Q(material__icontains=busca) | Q(empresa_vendedora__razao_social__icontains=busca)
+            try:
+                condicao |= Q(pk=uuid.UUID(busca))
+            except ValueError:
+                pass
+            consulta = consulta.filter(condicao)
+        if dados.get("material"):
+            consulta = consulta.filter(material=dados["material"])
+        if dados.get("entrega_ate"):
+            consulta = consulta.filter(previsao_entrega__lte=dados["entrega_ate"])
+        resposta = _pagina(consulta, dados, SerializadorFretePortalTransportadora, contexto={"empresa": self.empresa})
+        resposta["indicadores"] = permitidos.aggregate(**{
+            nome: Count("pk", filter=secoes[secao]) for nome, secao in {
+                "aguardando_cotacao": "oportunidades", "propostas_em_analise": "cotacoes",
+                "fretes_contratados": "contratados", "recebimentos_pendentes": "recebimentos_pendentes",
+            }.items()
+        })
+        resposta["materiais"] = materiais
+        return Response(resposta)
 
 
 class VisaoComandoFrete(VisaoFretes):

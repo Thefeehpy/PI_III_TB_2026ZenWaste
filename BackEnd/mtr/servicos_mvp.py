@@ -95,7 +95,7 @@ def intencao_dto(i):
 
 
 def rascunho_dto(r):
-    if r.frete_id is None:
+    if r.ambiente == 'HOMOLOGACAO':
         from mtr.operacional import detalhe
         return detalhe(r)
     rev=r.revisoes.order_by('-versao').first()
@@ -138,6 +138,8 @@ def criar_rascunho(empresa,dados):
         return criar(empresa,dados)
     checar_campos(dados,{'frete_id'})
     f=frete_gestor(empresa,dados.get('frete_id'))
+    if getattr(f, 'contratacao_pedido', None):
+        raise ErroMTR('FLUXO_PEDIDO','Este pedido cria seu MTR de homologação após o pagamento. Retome o rascunho pelo acompanhamento da compra.')
     if f.situacao=='cancelado': raise ErroMTR('FRETE_CANCELADO','Não preparar nova emissão para frete cancelado.')
     existente=RascunhoMTR.objects.filter(frete=f).first()
     if existente: raise ErroMTR('RASCUNHO_EXISTENTE','Retome o rascunho já criado para esta operação.',rascunho_id=str(existente.pk))

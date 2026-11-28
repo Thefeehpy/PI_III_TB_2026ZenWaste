@@ -86,7 +86,7 @@ export default function CheckoutPix() {
         message={error?.message ?? "Não foi possível localizar o Pix."}
       />
     );
-  if (isFinalStatus(order.status) || order.status === "failed")
+  if (isFinalStatus(order.status) || order.status === "failed" || (order.shipping && order.status === "expired"))
     return <Navigate to={`/orders/${order.id}`} replace />;
   if (!order.pix || order.method !== "pix")
     return <Navigate to={`/checkout/payment/${order.id}`} replace />;
@@ -359,6 +359,7 @@ export default function CheckoutPix() {
           </PaymentPanel>
         </div>
         <OrderSummary
+          shipping={order.shipping ? { materialCents: order.shipping.materialCents, freightCents: order.shipping.freightCents, quoted: true, destination: order.shipping.destination } : undefined}
           item={order.item}
           quantity={order.quantity}
           totalCents={order.totalCents}

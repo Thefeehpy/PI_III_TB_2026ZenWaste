@@ -17,6 +17,8 @@ import type {
   ListaDemandasFreteDTO,
   PublicacaoDemandaFreteDTO,
   RegistroCTeDTO,
+  ConsultaPortalDTO,
+  ListaPortalDTO,
 } from "./tipos-api";
 
 function parametrosConsulta(
@@ -131,6 +133,19 @@ export function criarServicoHttpAuditoriaFretes(
   }
 
   return {
+    prepararCarga(id: string, entrada: { origem: string; peso_toneladas: string; cubagem_m3: string; quantidade_volumes: number; condicoes_carga: string }) {
+      return executarComando(`${detalhe(id)}preparar-carga/`, entrada);
+    },
+    informarEntrega(id: string) { return executarComando(`${detalhe(id)}informar-entrega/`, {}); },
+    listarPortalTransportadora(consulta: ConsultaPortalDTO, sinal?: AbortSignal) {
+      return consultar<ListaPortalDTO>(`/fretes/portal-transportadora/${parametrosConsulta({ ...consulta })}`, sinal);
+    },
+    convidarTransportadoras(id: string, ids: number[]) {
+      return executarComando(`${detalhe(id)}convidar-transportadoras/`, { transportadoras_ids: [...ids].sort((a, b) => a - b) });
+    },
+    enviarCotacao(id: string, entrada: Omit<CadastroCotacaoFreteDTO, "transportadora_id">) {
+      return executarComando(`${detalhe(id)}enviar-cotacao/`, entrada);
+    },
     listar(consulta: ConsultaFretes = {}, sinal?: AbortSignal) {
       return consultar<ListaFretesDTO>(
         `/fretes/${parametrosConsulta({ ...consulta })}`,
