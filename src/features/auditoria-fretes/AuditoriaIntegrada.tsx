@@ -25,6 +25,7 @@ import { usePainelAuditoriaIntegrada } from "./use-painel-auditoria-integrada";
 import {
   apresentarMedida,
   apresentarMoeda,
+  apresentarContagemPropostas,
   apresentarTitulo,
   rotulosSituacao,
   apresentarData,
@@ -275,8 +276,7 @@ export function AuditoriaIntegrada({
                 {demanda.tipo_veiculo}
               </p>
               <p>
-                {apresentarMoeda(demanda.valor_sugerido)} · {demanda.propostas}{" "}
-                cotação(ões) interna(s)
+                {apresentarMoeda(demanda.valor_sugerido)} · {apresentarContagemPropostas(demanda.propostas)}
               </p>
             </article>
           ))}

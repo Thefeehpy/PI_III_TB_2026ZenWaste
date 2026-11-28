@@ -7,34 +7,23 @@ O app `pedidos` e dono do ciclo de compra. Cada novo checkout cria e sincroniza 
 
 A modelagem, os relacionamentos, a arquitetura SOLID/patterns e a transicao futura estao consolidados em [modelagem e continuidade](../../../../documentacao_zenwaste/00_INDICE.md). As migrations desta reestruturacao precisam de revisao e homologacao antes de serem aplicadas no banco compartilhado.
 
-## Banco e configuracao
+## Banco
 
-O backend utiliza exclusivamente PostgreSQL. A configuracao e recebida pelo
-ambiente do processo ou por BackEnd/.env, sem sobrescrever variaveis ja definidas.
+PostgreSQL e a configuracao recomendada para ambientes compartilhados. O projeto ja usa `psycopg2` e seleciona o banco por variaveis de ambiente:
 
-Use o .env.example da raiz como referencia. Preencha os campos privados
-localmente e preserve qualquer arquivo .env existente:
-
-```dotenv
-ZENWASTE_DB_ENGINE=postgresql
-ZENWASTE_DB_NAME=
-ZENWASTE_DB_USER=
-ZENWASTE_DB_PASSWORD=
-ZENWASTE_DB_HOST=
-ZENWASTE_DB_PORT=
-ZENWASTE_SECRET_KEY=
-ZENWASTE_DEBUG=False
+```powershell
+$env:ZENWASTE_DB_ENGINE = "postgresql"
+$env:ZENWASTE_DB_NAME = "zenwaste"
+$env:ZENWASTE_DB_USER = "postgres"
+$env:ZENWASTE_DB_PASSWORD = "<senha local>"
+$env:ZENWASTE_DB_HOST = "localhost"
+$env:ZENWASTE_DB_PORT = "5432"
+$env:ZENWASTE_SECRET_KEY = "<chave forte gerada fora do repositorio>"
+$env:ZENWASTE_DEBUG = "False"
+python manage.py migrate
 ```
 
-Os campos vazios precisam ser preenchidos no ambiente privado antes da execucao.
-Nao registre credenciais, chaves ou arquivos de ambiente no Git.
-
-Esta documentacao nao autoriza executar ou reaplicar migrations no banco
-existente. A migration fretes/0001_initial nao deve ser aplicada.
-
-Testes devem utilizar exclusivamente bancos isolados autorizados, com NAME
-e TEST.NAME configurados explicitamente. Um comando generico de testes nao
-garante esse isolamento.
+Sem `ZENWASTE_DB_ENGINE`, o projeto segue usando SQLite para desenvolvimento isolado e testes. Credenciais nao devem ser adicionadas ao repositorio. Com `ZENWASTE_DEBUG=False`, uma `ZENWASTE_SECRET_KEY` explicita e obrigatoria.
 
 ## Gateway
 

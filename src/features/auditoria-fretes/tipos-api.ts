@@ -142,12 +142,12 @@ export interface DemandaFreteDTO {
   destino: string;
   peso_toneladas: string | null;
   cubagem_m3: string | null;
-  valor_sugerido: string;
+  valor_sugerido: string | null;
   janela_coleta: string;
   tipo_veiculo: string;
   observacoes: string;
   publicado_em: string;
-  propostas: number;
+  propostas: number | null;
 }
 
 export interface ListaDemandasFreteDTO {

@@ -1,4 +1,5 @@
 import { ErroApi } from "@/services/cliente-http";
+import { exigirAusenciaIntencaoMarketplace } from "@/features/marketplace-fretes/registro-intencoes";
 
 export const EVENTO_INTENCOES_FRETE = "zenwaste:fretes-intencoes";
 const prefixo = "zenwaste.fretes.pendentes.v1.";
@@ -88,6 +89,7 @@ export function criarProtecaoIntencoes(empresaId: string, storage?: Storage, loc
           instancia ??= crypto.randomUUID();
           preparada = await comRegistro(dados => {
             exigirSessao();
+            exigirAusenciaIntencaoMarketplace(empresaId, escopo, destino);
             const anterior = dados.find(i => i.escopo === escopo && i.estado !== "confirmada_localmente");
             if (anterior && (anterior.instancia !== instancia || anterior.caminho !== caminho || anterior.resumo !== resumo))
               throw new ErroProtecaoFrete("Existe uma operação de resultado não confirmado neste contexto. Consulte o frete e o histórico. Uma nova intenção está bloqueada; a reconciliação confiável depende de suporte do servidor.");

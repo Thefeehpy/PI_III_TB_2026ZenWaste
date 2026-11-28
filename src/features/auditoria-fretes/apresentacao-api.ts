@@ -18,6 +18,9 @@ export function apresentarMoeda(valor: string | null) {
     ? "Não informado ou restrito"
     : moeda.format(Number(valor));
 }
+export function apresentarContagemPropostas(valor: number | null) {
+  return valor === null ? "Contagem não informada ou restrita" : `${valor} cotação(ões) interna(s)`;
+}
 export function apresentarMedida(valor: string | null, unidade: string) {
   return valor === null ? "Não informada" : `${valor.replace(".", ",")} ${unidade}`;
 }
