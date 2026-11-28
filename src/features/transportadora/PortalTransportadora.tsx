@@ -89,6 +89,7 @@ export function PortalTransportadora() {
     rascunho: (selecionado && rascunhos[selecionado.id]) || RASCUNHO_VAZIO,
     alterarRascunho: (rascunho: RascunhoCotacao) => { if (selecionado) setRascunhos(atuais => ({ ...atuais, [selecionado.id]: rascunho })); },
     enviarProposta: enviar, enviando: dados.enviando, erroEnvio: dados.erroEnvio,
+    informarEntrega: dados.informarEntrega,
     verCotacoes: () => navegar("cotacoes"),
     fechar: () => { setSelecionadoId(null); setDetalhesAbertos(false); },
   };
@@ -120,7 +121,7 @@ export function PortalTransportadora() {
             paginacao={dados.query.data?.paginacao ?? { pagina: consulta.pagina, tamanho_pagina: 3, total: 0, total_paginas: 1 }} carregando={dados.query.isPending} falha={Boolean(dados.query.error) && !dados.query.data} />
           {!mobile && <aside ref={painel} className="carrier-detail-panel" aria-label="Painel de detalhes do frete"><DetalhesFrete key={`${secao}:${selecionado?.id}`} {...propsDetalhes} /></aside>}
         </div>
-        <p className="carrier-page-footer">A proposta é enviada à vendedora. Retirada, recebimento e auditoria mantêm seus registros próprios.</p>
+        <p className="carrier-page-footer">A proposta é enviada à empresa contratante. Retirada, recebimento e auditoria mantêm seus registros próprios.</p>
       </main>
     </div>
     <Sheet open={menuAberto} onOpenChange={setMenuAberto}><SheetContent side="left" className="carrier-portal carrier-mobile-navigation">
@@ -128,7 +129,7 @@ export function PortalTransportadora() {
     </SheetContent></Sheet>
     {mobile && <Dialog open={detalhesAbertos} onOpenChange={setDetalhesAbertos}><DialogContent className="carrier-portal carrier-mobile-detail" closeLabel="Fechar detalhes"
       onCloseAutoFocus={event => { if (selecionado && !fretes.some(frete => frete.id === selecionado.id)) { event.preventDefault(); document.getElementById("carrier-content")?.focus(); } }}>
-      <DialogTitle className="sr-only">Frete {selecionado?.id}</DialogTitle><DialogDescription className="sr-only">Consulte a carga e envie sua proposta à vendedora.</DialogDescription>
+      <DialogTitle className="sr-only">Frete {selecionado?.id}</DialogTitle><DialogDescription className="sr-only">Consulte a carga e envie sua proposta à contratante.</DialogDescription>
       <DetalhesFrete key={`${secao}:${selecionado?.id}`} {...propsDetalhes} mobile />
     </DialogContent></Dialog>}
   </div>;

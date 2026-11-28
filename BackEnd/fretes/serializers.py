@@ -14,6 +14,10 @@ from app.excecoes import ErroRegraNegocio
 SITUACOES_AUDITORIA = tuple(SituacaoFrete.values)
 
 
+class EntradaVaziaFrete(serializers.Serializer):
+    pass
+
+
 class SerializadorConsultaFretes(serializers.Serializer):
     pagina = serializers.IntegerField(min_value=1, default=1)
     tamanho_pagina = serializers.IntegerField(min_value=1, max_value=100, default=10)
@@ -212,6 +216,16 @@ def _pode_ver_financeiro(empresa, frete):
 
 
 class SerializadorFrete(serializers.ModelSerializer):
+    contratacao_compra = serializers.SerializerMethodField()
+
+    def get_contratacao_compra(self, frete):
+        t = getattr(frete, "contratacao_pedido", None)
+        if not t:
+            return None
+        from mtr.pedido import status_mtr
+        return {"situacao":t.situacao, "expira_em":t.cotacoes_expiram_em.isoformat(),
+            "condicoes_carga":t.condicoes_carga, "contratante":frete.empresa_compradora.razao_social,
+            "entrega_informada":bool(t.entrega_informada_em), "mtr":status_mtr(frete) if _pode_ver_financeiro(self.context["empresa"], frete) else {"status":"privado", "number":None, "documentAvailable":False}}
     cliente = serializers.CharField(source="empresa_compradora.razao_social")
     empresa_vendedora = SerializadorEmpresaFrete()
     empresa_compradora = SerializadorEmpresaFrete()
@@ -240,7 +254,7 @@ class SerializadorFrete(serializers.ModelSerializer):
     class Meta:
         model = Frete
         fields = (
-            "id", "pedido_id", "numero_pedido", "cliente", "material", "quantidade", "unidade", "origem", "destino",
+            "id", "pedido_id", "contratacao_compra", "numero_pedido", "cliente", "material", "quantidade", "unidade", "origem", "destino",
             "empresa_vendedora", "empresa_compradora", "transportadora", "peso_toneladas", "cubagem_m3",
             "quantidade_volumes", "data_pedido", "previsao_entrega", "situacao", "modalidade", "valor_referencia",
             "valor_cte", "diferenca", "divergente", "divergencia_aberta", "permissoes", "recebimento_confirmado",
@@ -354,12 +368,24 @@ class SerializadorFretePortalTransportadora(SerializadorFrete):
             return "cancelada"
         if cotacao.aprovada:
             return "aprovada"
+        t = getattr(frete, "contratacao_pedido", None)
+        if t:
+            from django.utils import timezone
+            if t.pedido.situacao in ("canceled", "expired") or (t.pedido.situacao != "paid" and t.pedido.reserva_expira_em <= timezone.now()):
+                return "cancelada"
+        if t and t.cotacao_id == cotacao.pk and t.situacao == "aguardando_pagamento":
+            return "aguardando_pagamento"
         return "em_analise" if frete.situacao == Frete.Situacao.EM_COTACAO else "nao_selecionada"
 
     def get_retirada_registrada(self, frete):
         return bool(frete.retirado_em) if frete.transportadora_id == self.context["empresa"].pk else None
 
     def get_pode_enviar_cotacao(self, frete):
+        t = getattr(frete, "contratacao_pedido", None)
+        if t:
+            from django.utils import timezone
+            if t.situacao != "cotando" or t.cotacoes_expiram_em <= timezone.now() or t.pedido.situacao not in ("awaiting_payment", "failed"):
+                return False
         return bool(frete.convite_proprio) and not frete.cotacoes_proprias and frete.modalidade == Frete.Modalidade.COTAR and frete.situacao == Frete.Situacao.EM_COTACAO
 
     class Meta(SerializadorFrete.Meta):

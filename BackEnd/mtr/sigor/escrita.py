@@ -73,8 +73,12 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
             if anterior.operacao!=operacao or anterior.resumo!=resumo: raise ErroMTR('CHAVE_REUTILIZADA','Consulte o comando original.')
             return anterior.resposta,anterior.status_http
         atual=d.obter(empresa,id); rascunho_da_empresa(empresa,atual.rascunho_id,True)
-        if atual.simulado or atual.rascunho.frete_id is not None:
-            raise ErroMTR('CENARIO_API10_INVALIDO','Somente o primeiro cenário independente de homologação é elegível.',422)
+        if atual.simulado or atual.rascunho.ambiente != 'HOMOLOGACAO':
+            raise ErroMTR('CENARIO_API10_INVALIDO','Somente uma intenção de homologação revisada é elegível.',422)
+        if atual.rascunho.frete_id:
+            f = atual.rascunho.frete
+            if not f.pedido_id or f.pedido.situacao != 'paid' or f.contratacao_pedido.situacao != 'contratado':
+                raise ErroMTR('PAGAMENTO_NECESSARIO','O pedido precisa estar pago e o frete contratado.',422)
         d.conferir(atual,empresa); atual=d.obter(empresa,id,True)
         if atual.tentativas or atual.estado!='PREPARADA': raise ErroMTR('TENTATIVA_EXISTENTE','Não repetir envio; consulte ou reconcilie a intenção original.')
         from mtr.operacional import exigir_ausencia_resultado_pendente
@@ -93,4 +97,13 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
         resultado=ClienteEmissaoSIGOR().interpretar(resposta,atual.payload_wire,atual.revisao.snapshot['vinculos']['GERADOR'])
     except Exception: resultado=incerto('FALHA_APOS_CLAIM')
     d._finalizar(empresa,id,worker,resultado)
+    if resultado.estado == 'CONFIRMADA' and atual.rascunho.frete_id:
+        try:
+            from mtr.documentos_pedido import recuperar_pdf_confirmado
+            atual.refresh_from_db()
+            recuperar_pdf_confirmado(atual, op)
+        except Exception:
+            # Emissão confirmada não será repetida por falha independente no PDF.
+            with transaction.atomic():
+                d.evento(atual, 'PDF_PENDENTE', simulado=False)
     return ack,202

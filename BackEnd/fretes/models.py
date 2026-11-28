@@ -173,12 +173,18 @@ class Frete(models.Model):
 
     @property
     def pode_registrar_retirada(self):
+        t = getattr(self, "contratacao_pedido", None) if not self._state.adding else None
+        if t:
+            return t.situacao == "contratado" and self.situacao != self.Situacao.CANCELADO and self.retirado_em is None and not self.recebimento_confirmado
         return pode_registrar_retirada(
             self.situacao, self.retirado_em, recebimento_confirmado=self.recebimento_confirmado,
         )
 
     @property
     def pode_confirmar_entrega(self):
+        t = getattr(self, "contratacao_pedido", None) if not self._state.adding else None
+        if t:
+            return t.situacao == "contratado" and self.situacao != self.Situacao.CANCELADO and bool(t.entrega_informada_em) and not self.recebimento_confirmado
         return pode_confirmar_recebimento(
             self.situacao, recebimento_confirmado=self.recebimento_confirmado,
         )
@@ -232,8 +238,11 @@ class ConviteCotacaoFrete(RegistroImutavel):
 
     def clean(self):
         super().clean()
-        if self.frete_id and self.convidada_por_id != self.frete.empresa_vendedora_id:
-            raise ValidationError({"convidada_por": "O convite deve ser enviado pela vendedora do frete."})
+        if self.frete_id:
+            contratacao = getattr(self.frete, "contratacao_pedido", None)
+            responsavel = self.frete.empresa_compradora_id if contratacao else self.frete.empresa_vendedora_id
+            if self.convidada_por_id != responsavel:
+                raise ValidationError({"convidada_por": "O convite deve ser enviado pela contratante do frete."})
 
 
 class CotacaoFrete(models.Model):

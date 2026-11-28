@@ -80,6 +80,26 @@ class Pedido(models.Model):
         return self.numero
 
 
+class TransportePedido(models.Model):
+    """Contratação pela compradora. Valores e reserva são fixados pelo servidor."""
+    pedido = models.OneToOneField(Pedido, on_delete=models.PROTECT, related_name="transporte")
+    frete = models.OneToOneField("fretes.Frete", on_delete=models.PROTECT, related_name="contratacao_pedido")
+    cotacao = models.ForeignKey("fretes.CotacaoFrete", on_delete=models.PROTECT, null=True, blank=True)
+    situacao = models.CharField(max_length=32, default="aguardando_carga")
+    valor_material = models.DecimalField(max_digits=14, decimal_places=2)
+    valor_frete = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    cotacoes_expiram_em = models.DateTimeField()
+    condicoes_carga = models.CharField(max_length=1000, blank=True)
+    entrega_informada_em = models.DateTimeField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(valor_frete__gte=0), name="transporte_pedido_frete_nao_negativo"),
+            models.CheckConstraint(condition=models.Q(situacao__in=["aguardando_carga", "cotando", "aguardando_pagamento", "contratado", "cancelado"]), name="transporte_pedido_situacao_valida"),
+        ]
+
+
 class TentativaPagamento(models.Model):
     class Situacao(models.TextChoices):
         PROCESSANDO = "processing", "Processando"

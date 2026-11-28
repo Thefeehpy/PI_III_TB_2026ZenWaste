@@ -9,7 +9,9 @@ import type { CotacaoTransportadora, FreteTransportadora } from "./modelo";
 
 export function adaptarFrete(frete: FretePortalDTO, empresaId?: string): FreteTransportadora {
   return {
-    id: frete.id, numero: frete.numero_pedido, solicitante: frete.empresa_vendedora.razao_social,
+    id: frete.id, numero: frete.numero_pedido, solicitante: frete.contratacao_compra?.contratante ?? frete.empresa_vendedora.razao_social,
+    compraComFrete: Boolean(frete.contratacao_compra), entregaInformada: frete.contratacao_compra?.entrega_informada,
+    mtrDisponivel: frete.contratacao_compra?.mtr.documentAvailable, condicoesCarga: frete.contratacao_compra?.condicoes_carga,
     origem: frete.origem, destino: frete.destino, material: frete.material,
     pesoKg: frete.peso_toneladas === null ? null : Number(frete.peso_toneladas) * 1000,
     cubagemM3: frete.cubagem_m3 === null ? null : Number(frete.cubagem_m3), volumes: frete.quantidade_volumes,
@@ -67,5 +69,15 @@ export function usePortalTransportadora(consulta: ConsultaPortalDTO) {
       return false;
     } finally { bloqueado.current = false; if (ativa.current) definirEnviando(false); }
   }
-  return { query, fretes, cotacoes, enviar, enviando, erroEnvio, limparErro: () => definirErroEnvio(null) };
+  async function informarEntrega(id: string) {
+    if (bloqueado.current) return;
+    bloqueado.current = true; definirEnviando(true); definirErroEnvio(null);
+    try {
+      await servico.informarEntrega(id);
+      if (ativa.current && obterTokenAutenticacao() === token) await query.refetch();
+    } catch (erro) {
+      if (ativa.current && obterTokenAutenticacao() === token) definirErroEnvio(mensagemErroFrete(erro));
+    } finally { bloqueado.current = false; if (ativa.current) definirEnviando(false); }
+  }
+  return { query, fretes, cotacoes, enviar, informarEntrega, enviando, erroEnvio, limparErro: () => definirErroEnvio(null) };
 }

@@ -27,7 +27,16 @@ export interface PaymentOrder {
   /** Monetary amounts are always integer BRL cents. The backend must calculate them again. */
   totalCents: number;
   buyer: BuyerDetails;
-  fulfillment: "pickup";
+  fulfillment: "pickup" | "quote";
+  reservationExpiresAt?: string;
+  shipping?: {
+    freightId: string; status: "aguardando_carga" | "cotando" | "aguardando_pagamento" | "contratado" | "cancelado";
+    materialCents: number; freightCents: number; origin: string; destination: string; loadConditions: string;
+    expiresAt: string; selectedQuoteId: string | null; payoutStatus: string;
+    quotes: { id: string; carrier: string; amountCents: number; days: number; conditions: string }[];
+    pickupAt: string | null; carrierDeliveredAt: string | null; received: boolean;
+    mtr: { draftId?: string; status: string; number: string | null; documentAvailable: boolean; receiptStatus?: string };
+  };
   status: OrderStatus;
   method?: PaymentMethod;
   installments: number;
@@ -36,6 +45,8 @@ export interface PaymentOrder {
 }
 
 export interface CreateOrderInput {
+  fulfillment?: "pickup" | "quote";
+  destination?: string;
   listing: Anuncio;
   quantity: number;
   buyer: BuyerDetails;

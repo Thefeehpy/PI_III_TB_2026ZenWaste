@@ -78,6 +78,7 @@ export default function CheckoutPayment() {
     (order.status === "pending" && order.method !== "pix")
   )
     return <Navigate to={`/orders/${order.id}`} replace />;
+  if (order.shipping) return <Navigate to={`/orders/${order.id}`} replace />;
 
   const finish = (updated: PaymentOrder, destination: string) => {
     cache.setQueryData(["payment-order", scope, updated.id], updated);

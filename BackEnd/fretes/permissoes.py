@@ -14,10 +14,16 @@ class ErroFreteNaoEncontrado(ErroRegraNegocio):
 
 def permissoes_frete(empresa, frete):
     ativa = bool(empresa and empresa.ativo)
+    t = getattr(frete, "contratacao_pedido", None) if not frete._state.adding else None
+    retirada_liberada = True
+    if t:
+        from mtr.pedido import status_mtr
+        retirada_liberada = t.situacao == "contratado" and status_mtr(frete)["documentAvailable"]
     return {
         "gerenciar": ativa and frete.empresa_vendedora_id == empresa.pk,
-        "registrar_retirada": ativa and frete.empresa_vendedora_id == empresa.pk and frete.pode_registrar_retirada,
-        "confirmar_entrega": ativa and frete.empresa_compradora_id == empresa.pk and frete.pode_confirmar_entrega,
+        "registrar_retirada": ativa and frete.empresa_vendedora_id == empresa.pk and frete.pode_registrar_retirada and retirada_liberada,
+        "confirmar_entrega": ativa and frete.empresa_compradora_id == empresa.pk and frete.pode_confirmar_entrega and (not t or bool(t.entrega_informada_em)),
+        "contratar": ativa and empresa.pk == (frete.empresa_compradora_id if t else frete.empresa_vendedora_id),
     }
 
 

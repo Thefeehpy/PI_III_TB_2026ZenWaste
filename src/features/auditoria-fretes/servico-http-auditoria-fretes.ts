@@ -133,6 +133,10 @@ export function criarServicoHttpAuditoriaFretes(
   }
 
   return {
+    prepararCarga(id: string, entrada: { origem: string; peso_toneladas: string; cubagem_m3: string; quantidade_volumes: number; condicoes_carga: string }) {
+      return executarComando(`${detalhe(id)}preparar-carga/`, entrada);
+    },
+    informarEntrega(id: string) { return executarComando(`${detalhe(id)}informar-entrega/`, {}); },
     listarPortalTransportadora(consulta: ConsultaPortalDTO, sinal?: AbortSignal) {
       return consultar<ListaPortalDTO>(`/fretes/portal-transportadora/${parametrosConsulta({ ...consulta })}`, sinal);
     },

@@ -38,6 +38,7 @@ export interface IndicadoresFretesDTO {
 }
 
 export interface FreteDTO {
+  contratacao_compra?: { situacao: string; expira_em: string; condicoes_carga: string; contratante: string; entrega_informada: boolean; mtr: { draftId?: string; documentAvailable: boolean; status: string; number: string | null; receiptStatus?: string; quantity?: string; unit?: string } } | null;
   id: string;
   pedido_id: string | null;
   numero_pedido: string;
@@ -136,7 +137,7 @@ export interface FreteDetalheDTO extends FreteDTO {
 
 export interface FretePortalDTO extends FreteDTO {
   cotacao_propria: CotacaoFreteDTO | null;
-  situacao_cotacao: "em_analise" | "aprovada" | "nao_selecionada" | "cancelada" | null;
+  situacao_cotacao: "em_analise" | "aguardando_pagamento" | "aprovada" | "nao_selecionada" | "cancelada" | null;
   retirada_registrada: boolean | null;
   pode_enviar_cotacao: boolean;
 }

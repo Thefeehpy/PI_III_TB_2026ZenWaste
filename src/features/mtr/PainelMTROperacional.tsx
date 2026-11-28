@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { requisitar } from "@/services/cliente-http";
+import { baixarDocumentoMTR } from "./documento";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +45,13 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
   const [pendente, setPendente] = useState<Pendente | null>(() => {
     try { const v = JSON.parse(sessionStorage.getItem(bucket) || "null"); return v && typeof v.chave === "string" && typeof v.tipo === "string" ? v : null; } catch { return null; }
   });
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("rascunho");
+    if (!id) return;
+    let ativo = true;
+    void api.obter(id).then(v => { if (ativo) { setR(v); setDados(v.dados); setContexto(v.contexto); setEtapa(1); } }).catch(e => { if (ativo) setErro(e.message); });
+    return () => { ativo = false; };
+  }, []);
   const bloqueado = busy || !!pendente; const editavel = r?.estado === "RASCUNHO" && !r.despacho;
   const falha = (e: unknown) => setErro(e instanceof Error ? e.message : "Não foi possível concluir a operação.");
   function receber(v: ManifestoOperacional) { setR(v); setDados(v.dados); setContexto(v.contexto); setChecks(confirma.map(() => false)); setPendencias({}); setReload(x => x + 1); }
@@ -129,13 +138,15 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
     {etapa === 0 && <Card><CardHeader><CardTitle>Manifestos da empresa</CardTitle></CardHeader><CardContent className="space-y-4"><Button disabled={bloqueado} onClick={() => void executar("criar", k => api.criar(k))}>Novo MTR de homologação</Button>{!lista.length && <p className="text-sm">Nenhum manifesto independente cadastrado. O cenário não exige pedido, comprador ou frete fictício.</p>}<div className="grid gap-3 md:grid-cols-2">{lista.map(v => <button key={v.id} className="min-w-0 rounded-xl border p-4 text-left hover:bg-accent" disabled={bloqueado} onClick={() => { receber(v); setEtapa(1); }}>
       <strong className="block break-all">{v.despacho?.referencia || `Rascunho ${v.id.slice(0, 8)}`}</strong><small className="block break-all">ID interno: {v.id}</small>
       <span className="block text-sm">{v.dados.resCodigoIbama || "Resíduo pendente"} · {v.dados.marQuantidade || "Quantidade pendente"} · {v.contexto.descricoes.uniCodigo || "Medida pendente"}</span>
-      <span className="block text-sm">Geradora / transportadora / destinadora: {v.empresa.razao_social} · unidade {v.dados.gerador_unidade || "pendente"}</span>
+      <span className="block text-sm">{v.frete_id ? "Vinculado a pedido pago · participantes sujeitos à revisão" : "Homologação independente"} · geradora: {v.empresa.razao_social}</span>
       <span className="block text-sm">{rotuloProcessamento(v)}</span><small className="block">Origem: {v.despacho?.simulado ? "resultado simulado" : v.despacho ? "preparação de homologação" : "dados declarados no ZenWaste"}</small>
       <small className="block">{new Date(v.criado_em).toLocaleString("pt-BR")}</small>{v.despacho?.emissao_oficial && <span>Número SIGOR: {v.despacho.numero_oficial}</span>}
     </button>)}</div></CardContent></Card>}
-    {etapa === 1 && r && contexto && <Card><CardHeader><CardTitle>Dados e procedência do manifesto</CardTitle></CardHeader><CardContent className="space-y-4"><p className="text-sm"><strong>{r.empresa.razao_social}</strong> · {mascara(r.empresa.cnpj)} · fonte: cadastro da empresa autenticada.</p><p className="text-sm text-muted-foreground">Primeiro cenário independente: geradora, transportadora e destinadora são a mesma empresa/unidade, por escolha explícita. Isso não comprova habilitação SIGOR nem altera regras de frete.</p><fieldset disabled={bloqueado || !editavel} className="space-y-4">
+    {etapa === 1 && r && contexto && <Card><CardHeader><CardTitle>Dados e procedência do manifesto</CardTitle></CardHeader><CardContent className="space-y-4"><p className="text-sm"><strong>{r.empresa.razao_social}</strong> · {mascara(r.empresa.cnpj)} · fonte: cadastro da empresa autenticada.</p><p className="text-sm text-muted-foreground">{r.frete_id ? "Pedido pago: confirme a unidade e a habilitação de cada participante. O papel de compradora não comprova habilitação como destinadora ambiental." : "Cenário independente: os três papéis usam a mesma empresa/unidade, por escolha explícita. Isso não comprova habilitação SIGOR."}</p><fieldset disabled={bloqueado || !editavel} className="space-y-4">
+      {r.frete_id ? <div className="grid gap-3 md:grid-cols-3">{([ ["gerador", "Geradora"], ["transportador", "Transportadora"], ["destinador", "Destinadora"] ] as const).map(([prefixo, nome]) => <div key={prefixo} className="space-y-3 rounded-xl border p-3">{campo(`${prefixo}_cnpj`, `${nome} · CNPJ`)}{campo(`${prefixo}_unidade`, `${nome} · unidade SIGOR`)}</div>)}</div> : <>
       <div className="grid gap-3 md:grid-cols-3">{["Geradora", "Transportadora", "Destinadora"].map(p => <label key={p} className="text-sm">{p}<select aria-label={p} className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2"><option>{r.empresa.razao_social} · mesma empresa</option></select></label>)}</div>
       <label className="block text-sm">Unidade SIGOR dos três papéis<Input value={String(dados.gerador_unidade || "")} onChange={e => setDados(d => ({ ...d, gerador_unidade: e.target.value, transportador_unidade: e.target.value, destinador_unidade: e.target.value }))} /></label>
+      </>}
       <label className="block text-sm">Natureza dos dados<select className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2" value={contexto.dados_simulados ? "teste" : "operador"} onChange={e => setContexto(c => c ? { ...c, dados_simulados: e.target.value === "teste" } : c)}><option value="teste">Dados fictícios para teste local</option><option value="operador">Dados de homologação declarados pelo operador</option></select></label>
       <Button type="button" variant="outline" onClick={exemplo}>Preencher exemplo fictício</Button>
       <SeletorResiduo valor={String(dados.resCodigoIbama || "")} itens={itens} carregando={buscando} buscar={setBusca} selecionar={v => setDados(d => ({ ...d, resCodigoIbama: String(v.codigo), origem_codigo: v.origem || "" }))} />
@@ -159,7 +170,8 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
       {!r.despacho.simulado && <Button disabled={bloqueado || !pessoa || r.despacho.tentativas > 0} onClick={() => pessoa && void executar("solicitar", k => api.solicitar(r, k, pessoa.token))}>Solicitar autorização específica · sem envio</Button>}
       {r.emissao_real_habilitada && r.despacho.emissao_real_habilitada && !r.despacho.simulado && <Button disabled={bloqueado || !pessoa || r.despacho.tentativas!==0} onClick={() => pessoa && void executar("emitir", k => api.emitir(r,k,pessoa.token))}>Executar único envio autorizado</Button>}
       <p className="text-sm">{r.emissao_real_habilitada ? "Concessão específica vigente: confira referência e hashes antes de executar a única iniciativa autorizada." : "Envio governamental não liberado. Uma solicitação ou a chave Q2 não autorizam API10."}</p>{r.despacho.emissao_oficial && <p>Número SIGOR confirmado: {r.despacho.numero_oficial}</p>}
-      <p className="text-sm text-muted-foreground">{r.documento.motivo} Não há PDF oficial disponível para esta intenção.</p></>}
+      <p className="text-sm text-muted-foreground">{r.documento.motivo}</p>
+      {r.frete_id && r.despacho.emissao_oficial && <div className="flex flex-wrap gap-3"><Button disabled={bloqueado || !pessoa} onClick={async () => { if (!pessoa) return; setBusy(true); setErro(""); try { await requisitar(`/mtr/fretes/${r.frete_id}/documento/`, { method: "POST", headers: { "X-MTR-Actor-Token": pessoa.token }, body: "{}" }); receber(await api.obter(r.id)); } catch(e) { falha(e); } finally { setBusy(false); } }}>Recuperar PDF da CETESB</Button>{r.documento.disponivel && <Button variant="outline" onClick={() => void baixarDocumentoMTR(r.frete_id!).catch(falha)}>Baixar MTR de homologação</Button>}</div>}</>}
       {r.despacho && <dl className="space-y-2 text-sm"><div><dt>Snapshot SHA-256 da intenção selecionada</dt><dd className="break-all font-mono">{r.revisao?.resumo || "Não disponível"}</dd></div><div><dt>Payload SHA-256 da intenção selecionada</dt><dd className="break-all font-mono">{r.despacho.payload_sha256 || "Não disponível neste contrato"}</dd></div></dl>}
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void api.obter(r.id).then(receber).catch(falha).finally(() => setBusy(false)); }}>Atualizar resultado e histórico</Button>
       <details><summary className="cursor-pointer text-sm font-medium">Histórico do manifesto</summary><ul className="mt-3 space-y-2 text-sm">{[...r.eventos, ...(r.despacho?.historico || [])].map(e => <li key={e.id}>{new Date(e.criado_em).toLocaleString("pt-BR")} · {e.acao}</li>)}</ul></details>

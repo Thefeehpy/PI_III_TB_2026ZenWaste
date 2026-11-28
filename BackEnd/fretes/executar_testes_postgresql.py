@@ -63,6 +63,17 @@ def executar():
             from django.conf import settings
             from django.db import connections
             from django.test.runner import DiscoverRunner
+            # A suíte testa regras/autenticação, sem medir o custo do algoritmo
+            # criptográfico do Django. Só este processo descartável usa hash rápido.
+            settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+            if parametros["host"] == "127.0.0.1":
+                with manutencao.cursor() as cursor:
+                    cursor.execute("SELECT inet_server_port(), (pg_control_system()).system_identifier::text")
+                    porta, sistema = cursor.fetchone()
+                settings.MTR_ISOLADO_ESPERADO = {
+                    "perfil":"MTR_ISOLADO", "database":nome, "host":"127.0.0.1",
+                    "port":str(porta), "system_id":sistema,
+                }
             connections["default"].settings_dict["TEST"]["NAME"] = nome
             assert settings.DATABASES["default"]["NAME"] == nome
             rotulos = sys.argv[1:] or ["fretes", "pedidos", "produtos", "anuncios", "comercializacao", "empresas", "acesso", "mercado", "app.test_padronizacao_colunas"]

@@ -174,11 +174,13 @@ export function OrderSummary({
   item,
   quantity,
   totalCents = calculateTotal(item.price, quantity),
+  shipping,
   children,
 }: {
   item: MaterialNegociado;
   quantity: number;
   totalCents?: number;
+  shipping?: { materialCents: number; freightCents: number; quoted: boolean; destination: string };
   children?: ReactNode;
 }) {
   return (
@@ -223,18 +225,18 @@ export function OrderSummary({
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Subtotal</dt>
-              <dd>{formatMoney(totalCents)}</dd>
+              <dd>{formatMoney(shipping?.materialCents ?? totalCents)}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Entrega</dt>
-              <dd className="text-right">Retirada no local</dd>
+              <dd className="text-right">{shipping ? shipping.quoted ? formatMoney(shipping.freightCents) : "Frete a cotar" : "Retirada no local"}</dd>
             </div>
           </dl>
           <div className="flex items-end justify-between gap-3">
             <div>
               <p className="text-sm font-semibold">Total a pagar</p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Frete não incluso
+                {shipping ? shipping.quoted ? "Material + frete selecionado" : "Material; frete ainda não incluído" : "Frete não incluso"}
               </p>
             </div>
             <p
@@ -248,11 +250,11 @@ export function OrderSummary({
           <div className="flex gap-2 rounded-xl bg-muted/60 p-3 text-xs leading-relaxed text-muted-foreground">
             <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Retirada em{" "}
+              {shipping ? "Entrega em " : "Retirada em "}
               <strong className="font-medium text-foreground">
-                {item.location}
+                {shipping?.destination ?? item.location}
               </strong>
-              . A logística será combinada com o vendedor após a compra.
+              {shipping ? ". Transporte sujeito à contratação e à emissão do MTR." : ". A logística será combinada com o vendedor após a compra."}
             </p>
           </div>
         </div>

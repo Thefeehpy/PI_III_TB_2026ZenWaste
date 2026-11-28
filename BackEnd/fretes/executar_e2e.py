@@ -72,6 +72,13 @@ def executar():
                 pass
             preparacao = Preparacao()
             preparacao.setUp()
+            novo_fluxo = not sys.argv[1:] or "compra-frete.spec.ts" in sys.argv[1:]
+            if novo_fluxo:
+                os.environ["ZENWASTE_E2E_PREVIEW"] = "1"
+                preparacao.compradora.cnpj = "11222333000181"
+                preparacao.compradora.save(update_fields=["cnpj"])
+                os.environ["ZENWASTE_E2E_ANUNCIO"] = str(preparacao.anuncio.pk)
+                os.environ["ZENWASTE_PAYMENT_GATEWAY"] = "sandbox"
             identidades = {}
             for papel in ("vendedora", "compradora", "transportadora", "concorrente", "terceira"):
                 empresa = getattr(preparacao, papel)
@@ -96,20 +103,28 @@ def executar():
                 raise RuntimeError("O servidor de teste não iniciou no prazo.")
             comando = ["cmd", "/d", "/c", "npx", "playwright", "test", "--config=playwright.fretes.config.ts"] if os.name == "nt" else ["npx", "playwright", "test", "--config=playwright.fretes.config.ts"]
             comando.extend(sys.argv[1:])
-            resultado = subprocess.run(comando, cwd=raiz, timeout=600).returncode
+            resultado = subprocess.run(comando, cwd=raiz, timeout=1200 if novo_fluxo else 600).returncode
             from django.db.models import Count
             from fretes.models import Frete, DocumentoCTe, DivergenciaFrete, ConfirmacaoEntrega, DemandaTransporte, HistoricoFrete
             from produtos.models import MovimentacaoEstoque
             preparacao.produto.refresh_from_db(); preparacao.pedido.refresh_from_db(); preparacao.reserva.refresh_from_db(); preparacao.anuncio.refresh_from_db()
-            assert estado_comercial == (preparacao.produto.quantidade, preparacao.pedido.situacao, preparacao.reserva.situacao, preparacao.anuncio.nr_qtd)
-            assert not MovimentacaoEstoque.objects.exists()
+            if novo_fluxo:
+                assert preparacao.produto.quantidade == estado_comercial[0] - 2
+                assert preparacao.anuncio.nr_qtd == estado_comercial[3] - 2
+                assert MovimentacaoEstoque.objects.count() == 1
+                from mtr.models import RascunhoMTR
+                assert RascunhoMTR.objects.filter(ambiente="HOMOLOGACAO",frete__isnull=False).count() == 1
+            else:
+                assert estado_comercial == (preparacao.produto.quantidade, preparacao.pedido.situacao, preparacao.reserva.situacao, preparacao.anuncio.nr_qtd)
+                assert not MovimentacaoEstoque.objects.exists()
             resumo = {
                 "resultado_playwright": resultado, "fretes": Frete.objects.count(),
                 "documentos": DocumentoCTe.objects.count(), "divergencias": DivergenciaFrete.objects.count(),
                 "confirmacoes": ConfirmacaoEntrega.objects.count(), "demandas": DemandaTransporte.objects.count(),
                 "eventos_historico": HistoricoFrete.objects.count(),
                 "situacoes": list(Frete.objects.values("situacao").annotate(total=Count("id")).order_by("situacao")),
-                "estado_comercial_preservado": True,
+                "estado_comercial_preservado": not novo_fluxo,
+                "baixas_estoque": MovimentacaoEstoque.objects.count(),
             }
             (pasta / "persistencia.json").write_text(json.dumps(resumo, indent=2), encoding="utf-8")
             print("Resumo PostgreSQL:", json.dumps(resumo))

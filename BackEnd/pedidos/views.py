@@ -55,6 +55,10 @@ def serializar_pedido(pedido):
         "status": pedido.situacao,
         "installments": pedido.parcelas,
     }
+    if pedido.modalidade_entrega == "quote":
+        from pedidos.fluxo_frete import transporte_dto
+        resultado["shipping"] = transporte_dto(pedido)
+    resultado["reservationExpiresAt"] = pedido.reserva_expira_em.isoformat()
     if pedido.pago_em:
         resultado["paidAt"] = pedido.pago_em.isoformat()
     if metodo:
@@ -110,6 +114,16 @@ class VisaoAPIDetalhePedido(VisaoAPIZenWaste):
         _, pedido, erro = _obter_pedido_autorizado(requisicao, pk)
         if erro:
             return erro
+        return Response(serializar_pedido(pedido))
+
+
+class VisaoSelecaoFrete(VisaoAPIZenWaste):
+    def post(self, requisicao, pk):
+        empresa, _, erro = _obter_pedido_autorizado(requisicao, pk)
+        if erro:
+            return erro
+        from pedidos.fluxo_frete import selecionar_cotacao
+        pedido = selecionar_cotacao(empresa, pk, requisicao.data, requisicao.headers.get("Idempotency-Key"))
         return Response(serializar_pedido(pedido))
 
 

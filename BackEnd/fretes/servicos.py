@@ -26,7 +26,7 @@ from fretes.models import (
     DocumentoCTe, Frete, HistoricoFrete,
 )
 from fretes.permissoes import (
-    ErroAcessoFrete, ErroFreteNaoEncontrado, exigir_confirmacao_entrega, exigir_envio_cotacao, exigir_gestao_frete,
+    ErroAcessoFrete, ErroFreteNaoEncontrado, exigir_confirmacao_entrega, exigir_envio_cotacao, exigir_gestao_frete, exigir_transportadora,
 )
 
 
@@ -189,6 +189,8 @@ def _registrar_cotacao(frete, autora, dados):
 
 
 def _convidar_transportadoras(frete, autora, dados):
+    from pedidos.fluxo_frete import exigir_cotacao_aberta
+    exigir_cotacao_aberta(frete)
     _exigir_situacao(frete, Frete.Situacao.EM_COTACAO)
     if frete.modalidade != Frete.Modalidade.COTAR:
         raise ErroConflito("Somente fretes na modalidade cotar aceitam convites.")
@@ -202,6 +204,8 @@ def _convidar_transportadoras(frete, autora, dados):
 
 
 def _enviar_cotacao(frete, autora, dados):
+    from pedidos.fluxo_frete import exigir_cotacao_aberta
+    exigir_cotacao_aberta(frete)
     _exigir_situacao(frete, Frete.Situacao.EM_COTACAO)
     if frete.modalidade != Frete.Modalidade.COTAR:
         raise ErroConflito("Este frete não está disponível para cotação.")
@@ -307,10 +311,15 @@ def _retirada(frete, autora, dados):
 
 
 def _confirmar_entrega(frete, autora, dados):
+    t = getattr(frete, "contratacao_pedido", None)
+    if t and not t.entrega_informada_em:
+        raise ErroConflito("A transportadora precisa informar a entrega antes da confirmação comercial.")
     if not frete.pode_confirmar_entrega:
         raise ErroConflito("O recebimento não é permitido ou já foi confirmado.")
     entrega = _salvar(ConfirmacaoEntrega(frete=frete, empresa_confirmadora=autora, **dados))
-    _reavaliar(frete)
+    # O fato físico não encerra uma auditoria que ainda aguarda o CT-e.
+    if not (t and frete.situacao == Frete.Situacao.AGUARDANDO_CONFERENCIA and frete.documento_atual is None):
+        _reavaliar(frete)
     return {"entrega_id": str(entrega.pk), "tipo_recebimento": entrega.tipo_recebimento}
 
 
@@ -336,6 +345,21 @@ COMANDOS = {
     "publicar-demanda": (contratos.SerializadorPublicacaoDemanda, _publicar_demanda),
 }
 
+from pedidos.fluxo_frete import EntradaCarga, preparar_carga
+COMANDOS["preparar-carga"] = (EntradaCarga, preparar_carga)
+
+
+def _informar_entrega(frete, autora, dados):
+    t = getattr(frete, "contratacao_pedido", None)
+    if not t or t.situacao != "contratado" or not frete.retirado_em or t.entrega_informada_em:
+        raise ErroConflito("A entrega exige frete contratado e coleta registrada, sem entrega anterior.")
+    t.entrega_informada_em = timezone.now()
+    t.save(update_fields=["entrega_informada_em"])
+    return {"entrega_informada": True, "recebimento_comercial_confirmado":False, "baixa_mtr":False}
+
+
+COMANDOS["informar-entrega"] = (contratos.EntradaVaziaFrete, _informar_entrega)
+
 
 @transaction.atomic
 def executar_comando_frete(empresa, identificador, acao, entrada, chave_idempotencia):
@@ -345,14 +369,30 @@ def executar_comando_frete(empresa, identificador, acao, entrada, chave_idempote
     dados = _validar_entrada(tipo, entrada)
     autora, chave, resumo, anterior = _preparar_comando(empresa, acao, identificador, dados, chave_idempotencia)
     frete = _bloquear_frete(autora, identificador)
+    contratacao = getattr(frete, "contratacao_pedido", None)
     if acao == "confirmar-entrega":
         exigir_confirmacao_entrega(autora, frete)
+    elif acao == "informar-entrega":
+        exigir_transportadora(autora)
+        if frete.transportadora_id != autora.pk:
+            raise ErroAcessoFrete("Somente a transportadora contratada pode informar a entrega.")
     elif acao == "enviar-cotacao":
         exigir_envio_cotacao(autora, frete)
+    elif acao == "convidar-transportadoras" and contratacao:
+        if autora.pk != frete.empresa_compradora_id:
+            raise ErroAcessoFrete("Neste pedido, a compradora convida e escolhe as transportadoras.")
     else:
         exigir_gestao_frete(autora, frete)
     if anterior:
         return obter_frete_empresa(autora, frete.pk)
+    if contratacao and acao in ("classificar", "cotacoes", "aprovar-cotacao", "cancelar", "publicar-demanda"):
+        raise ErroConflito("A contratação deste frete pertence ao fluxo de compra. Use as ações do pedido.")
+    if contratacao and acao not in ("convidar-transportadoras", "enviar-cotacao", "preparar-carga"):
+        if contratacao.situacao != "contratado":
+            raise ErroConflito("O transporte ainda não está contratado por pagamento confirmado.")
+        if acao == "retirada":
+            from mtr.pedido import exigir_documento_para_retirada
+            exigir_documento_para_retirada(frete)
     situacao_anterior = frete.situacao
     detalhes = operacao(frete, autora, dados)
     _historico(frete, autora, acao, chave, resumo, situacao_anterior, detalhes)

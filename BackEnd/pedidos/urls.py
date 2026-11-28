@@ -1,4 +1,5 @@
 from django.urls import path
+from pedidos.views import VisaoSelecaoFrete
 
 from pedidos.views import (
 	VisaoAPICancelamentoPedido,
@@ -12,6 +13,7 @@ from pedidos.views import (
 
 
 urlpatterns = [
+    path("orders/<uuid:pk>/shipping/select/", VisaoSelecaoFrete.as_view()),
 	path("orders/", VisaoAPIPedidos.as_view(), name="api-orders"),
 	path("orders/<uuid:pk>/", VisaoAPIDetalhePedido.as_view(), name="api-order-detail"),
 	path("orders/<uuid:pk>/payments/", VisaoAPIPagamentoCartao.as_view(), name="api-order-card-payment"),
