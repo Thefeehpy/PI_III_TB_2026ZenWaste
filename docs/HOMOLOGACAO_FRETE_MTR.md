@@ -1,5 +1,11 @@
 # Compra com cotação de frete e SIGOR-MTR
 
+> Atualizações de 29/11/2026: o fluxo de frete atual está em
+> [Cotação aberta](COTACAO_ABERTA_CONFIRMACAO_CARGA.md); a identificação por nome
+> e matrícula e o avanço automático do MTR estão em
+> [Responsável e etapas do MTR](MTR_RESPONSAVEL_E_AVANCO_ETAPAS.md).
+> Este documento preserva o registro da etapa anterior.
+
 Etapa implementada em 27–28/11/2026. Pagamentos novos com frete exigem `DEBUG=True` e gateway `sandbox`. O repasse à transportadora permanece **em aberto**, sem transferência, split ou saldo financeiro fictício.
 
 ## Fluxo implementado

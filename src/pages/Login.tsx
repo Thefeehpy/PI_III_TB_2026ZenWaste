@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Building2,
@@ -22,6 +22,7 @@ import { AvisoDemonstracao } from "@/components/AvisoDemonstracao";
 import { RecuperacaoSessao } from "@/components/RecuperacaoSessao";
 import { useEnvioFormulario } from "@/hooks/use-envio-formulario";
 import { useToast } from "@/hooks/use-toast";
+import { destinoSessao } from "@/lib/rotas-autenticacao";
 import iconLogo from "@/assets/icone-logo.png";
 import logo from "@/assets/logo-zenwaste.png";
 
@@ -71,11 +72,11 @@ export default function Login() {
   const [profile, setProfile] = useState<AccessProfile>(() => (location.state as { from?: string } | null)?.from === "/carrier/dashboard" ? "driver" : "company");
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { login, isLoading, sessionError, retrySession, logout } = useAuth();
+  const { user, isAuthenticated, login, isLoading, sessionError, retrySession, logout } = useAuth();
   const { pendente, executar } = useEnvioFormulario(profile);
   const [erroFormulario, definirErroFormulario] = useState("");
 
-  const redirectTo = (location.state as { from?: string } | null)?.from || "/dashboard";
+  const redirectTo = destinoSessao(user, (location.state as { from?: string } | null)?.from);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,6 +109,14 @@ export default function Login() {
     });
     navigate(profile === "driver" ? profileRoutes.driver : redirectTo, { replace: true });
   };
+
+  if (isLoading && !pendente) {
+    return <main className="flex min-h-screen items-center justify-center bg-background text-foreground"><p role="status">Restaurando sua sessão...</p></main>;
+  }
+
+  if (isAuthenticated && !pendente) {
+    return <Navigate to={profile === "driver" ? profileRoutes.driver : redirectTo} replace />;
+  }
 
   return (
     <div className="auth-page relative min-h-screen overflow-hidden text-white">

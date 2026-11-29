@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { baixarDocumentoMTR } from "@/features/mtr/documento";
+import { NegociacaoCotacao } from "./NegociacaoCotacao";
 import { formatarData, formatarMoeda, formatarQuantidade, lerValorCentavos, situacaoFrete, type CotacaoTransportadora, type FreteTransportadora, type RascunhoCotacao, type SecaoTransportadora } from "./modelo";
 
 interface Props {
@@ -20,14 +21,16 @@ interface Props {
   fechar: () => void;
   mobile?: boolean;
   informarEntrega?: (id: string) => Promise<void>;
+  atualizarNegociacao?: () => void;
 }
 
-export function DetalhesFrete({ frete, secao, cotacao, rascunho, alterarRascunho, enviarProposta, verCotacoes, fechar, mobile, enviando, erroEnvio, informarEntrega }: Props) {
+export function DetalhesFrete({ frete, secao, cotacao, rascunho, alterarRascunho, enviarProposta, verCotacoes, fechar, mobile, enviando, erroEnvio, informarEntrega, atualizarNegociacao }: Props) {
   const [erros, setErros] = useState<Partial<Record<keyof RascunhoCotacao, string>>>({});
   const [erroDocumento, setErroDocumento] = useState("");
   const bloqueado = useRef(false);
   if (!frete) return <div className="carrier-panel-empty"><ClipboardCheck size={36} aria-hidden="true" /><h2>Selecione um frete</h2><p>Veja os detalhes da carga e as condições de transporte aqui.</p></div>;
   const naoSelecionada = frete.situacaoCotacao === "nao_selecionada";
+  const contrapropostaRecebida = Boolean(frete.cotacaoDetalhada?.ofertada_por_id && frete.cotacaoDetalhada.ofertada_por_id !== frete.cotacaoDetalhada.transportadora.id);
   const operacional = frete.atribuida && (secao === "contratados" || secao === "historico");
   const prefixo = `carrier-${frete.id}`;
 
@@ -53,7 +56,7 @@ export function DetalhesFrete({ frete, secao, cotacao, rascunho, alterarRascunho
   }
 
   return <div className="carrier-detail-content">
-    <div className="carrier-panel-heading"><h2>{operacional ? "Detalhes do frete" : cotacao ? "Sua cotação" : "Preparar cotação"}</h2>
+    <div className="carrier-panel-heading"><h2>{operacional ? "Detalhes do frete" : contrapropostaRecebida ? "Contraproposta recebida" : cotacao ? "Sua cotação" : "Preparar cotação"}</h2>
       {!mobile && <button type="button" className="carrier-icon-button" aria-label="Fechar detalhes" onClick={fechar}><X size={20} /></button>}
     </div>
     <div className="carrier-detail-summary">
@@ -63,6 +66,7 @@ export function DetalhesFrete({ frete, secao, cotacao, rascunho, alterarRascunho
       <p className="carrier-load-summary"><Package size={16} aria-hidden="true" />{frete.material} · {formatarQuantidade(frete.pesoKg)} kg · {formatarQuantidade(frete.cubagemM3)} m³</p>
       <p className="carrier-secondary">{formatarQuantidade(frete.volumes)} volumes · Entrega em {formatarData(frete.entregaPrevista)}</p>
       {frete.condicoesCarga && <p className="carrier-secondary">Condições de carregamento: {frete.condicoesCarga}</p>}
+      {frete.valorSugeridoCentavos != null && <div className="mt-4 rounded-xl border border-primary/30 bg-primary/5 p-3"><p className="font-semibold">Valor sugerido pela compradora: {formatarMoeda(frete.valorSugeridoCentavos)}</p><p className="mt-1 text-sm">{operacional ? "Referência inicial da negociação. Confira abaixo o valor contratado." : "Você pode propor esse valor ou enviar outro valor e condições."}</p>{!cotacao && !operacional && <Button type="button" className="mt-2" variant="outline" onClick={() => alterar("valor", (frete.valorSugeridoCentavos! / 100).toFixed(2).replace(".", ","))}>Usar valor sugerido</Button>}</div>}
     </div>
     {operacional ? <div className="carrier-operational">
       {frete.valorContratadoCentavos != null && <div className="carrier-quotation-summary">
@@ -84,10 +88,11 @@ export function DetalhesFrete({ frete, secao, cotacao, rascunho, alterarRascunho
       <div className={`carrier-audit ${frete.auditoria === "divergencia" ? "carrier-audit-warning" : ""}`}><Info size={19} aria-hidden="true" /><div><h3>Auditoria do frete</h3><p>{frete.auditoria === "divergencia" ? "Divergência no CT-e em análise" : frete.auditoria === "concluida" ? "Auditoria concluída" : "Sem divergências registradas"}</p></div></div>
       <p className="carrier-panel-help">O recebimento físico e a análise do frete são acompanhados separadamente.</p>
     </div> : cotacao ? <div className="carrier-quotation-summary">
-      <div role="status" className="carrier-proposal-confirmation"><CheckCircle2 size={23} aria-hidden="true" /><div><h3>Proposta enviada</h3><p>Sua cotação está registrada e disponível para a contratante.</p></div></div>
+      <div role="status" className="carrier-proposal-confirmation"><CheckCircle2 size={23} aria-hidden="true" /><div><h3>{contrapropostaRecebida ? "A compradora fez uma contraproposta" : "Proposta enviada"}</h3><p>{contrapropostaRecebida ? "Analise o valor e as condições abaixo. Você pode aceitar ou enviar outra oferta." : "Sua cotação está registrada e disponível para a contratante."}</p></div></div>
       <dl><div><dt>Valor total proposto</dt><dd className="carrier-proposal-total">{formatarMoeda(cotacao.valorCentavos)}</dd></div><div><dt>Prazo de entrega</dt><dd>{cotacao.prazoDias} {cotacao.prazoDias === 1 ? "dia" : "dias"}</dd></div><div><dt>Observações</dt><dd>{cotacao.observacoes || "Nenhuma observação informada."}</dd></div></dl>
       <p className="carrier-panel-help"><Clock3 size={17} aria-hidden="true" />{naoSelecionada ? "A contratante selecionou outra proposta para este frete." : frete.situacaoCotacao === "aguardando_pagamento" ? "Sua proposta foi escolhida. Aguarde a confirmação do pagamento para a contratação." : frete.compraComFrete ? "A compradora analisa sua proposta. A contratação depende da escolha e do pagamento." : "A contratação depende da aprovação da vendedora."}</p>
-      <Button className="carrier-submit" disabled><Check aria-hidden="true" />Proposta enviada</Button>
+      <Button className="carrier-submit" disabled><Check aria-hidden="true" />{contrapropostaRecebida ? "Aguardando sua resposta" : "Proposta enviada"}</Button>
+      {frete.cotacaoDetalhada && atualizarNegociacao && <NegociacaoCotacao key={`${frete.cotacaoDetalhada.id}:${frete.cotacaoDetalhada.versao_negociacao}`} freteId={frete.id} cotacao={frete.cotacaoDetalhada} papel="transportadora" aberta={Boolean(frete.negociacaoAberta)} atualizar={atualizarNegociacao} />}
       {secao !== "cotacoes" && <Button variant="outline" className="carrier-summary-link" onClick={verCotacoes}>Ver minhas cotações</Button>}
     </div> : <form noValidate className="carrier-quotation-form" onSubmit={enviar}>
       {erroEnvio && <p role="alert" className="carrier-field-error">{erroEnvio}</p>}

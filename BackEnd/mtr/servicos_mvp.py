@@ -21,6 +21,7 @@ from mtr.catalogos_mvp import catalogos_mvp
 from mtr.sigor_contrato import construir_payload, validar_dados, json_wire, ErroContratoMTR
 
 SALT='zenwaste.mtr.operador.v1'
+SALT_DECLARACAO='zenwaste.mtr.responsavel-declarado.v1'
 
 
 class ErroMTR(APIException):
@@ -46,7 +47,33 @@ def sessao_operador(empresa,usuario,senha):
     return {'token_operador':token,'operador':{'id':op.pk,'nome':pessoa.get_full_name(),'verificado_homologacao':op.verificado_homologacao},'validade_segundos':900,'emissao_real_habilitada':False}
 
 
+def declarar_responsavel(empresa,nome,matricula):
+    """A empresa autenticada declara o responsável; não autentica uma pessoa física."""
+    with transaction.atomic():
+        if not Empresa.objects.select_for_update().filter(pk=empresa.pk,ativo=True).exists():
+            raise ErroMTR('EMPRESA_INATIVA','Empresa não autorizada.',403)
+        op,_=OperadorMTR.objects.get_or_create(empresa=empresa,usuario=None,nome_declarado=nome,matricula=matricula,
+            defaults={'pode_revisar':True,'pode_autorizar':True})
+        if not op.ativo or not op.pode_revisar or not op.pode_autorizar:
+            raise ErroMTR('RESPONSAVEL_INATIVO','Responsável indisponível para esta empresa.',403)
+        token=signing.dumps({'op':op.pk,'empresa':empresa.pk,'identidade':op.identidade()},salt=SALT_DECLARACAO)
+    return {'token_operador':token,'operador':op.identidade(),'validade_segundos':900,'emissao_real_habilitada':False}
+
+
 def exigir_operador(empresa,token,capacidade):
+    # Token da declaração é sempre acompanhado da sessão empresarial em VisaoMTR.
+    try:
+        data=signing.loads(token,salt=SALT_DECLARACAO,max_age=900)
+    except signing.BadSignature:
+        data=None
+    if data is not None:
+        try:
+            op=OperadorMTR.objects.select_related('usuario').get(pk=data['op'],empresa=empresa,usuario__isnull=True,ativo=True)
+            if data['empresa']!=empresa.pk or data['identidade']!=op.identidade() or not op.identificacao_valida or not getattr(op,capacidade):
+                raise ValueError()
+            return op
+        except (KeyError,ValueError,TypeError,OperadorMTR.DoesNotExist):
+            raise ErroMTR('OPERADOR_NECESSARIO','Informe nome e matrícula do responsável novamente.',403) from None
     try:
         data=signing.loads(token,salt=SALT,max_age=900)
         op=OperadorMTR.objects.select_related('usuario').get(pk=data['op'],empresa=empresa,ativo=True,usuario_id=data['usuario'],usuario__is_active=True)
@@ -63,9 +90,15 @@ def frete_gestor(empresa,frete_id):
 
 
 def operador_transacional(op,empresa,capacidade):
-    atual=OperadorMTR.objects.select_for_update().select_related('usuario').filter(pk=op.pk,empresa=empresa,ativo=True,usuario__is_active=True).first()
-    if not atual or not getattr(atual,capacidade) or atual.usuario.get_session_auth_hash()!=op.usuario.get_session_auth_hash():
-        raise ErroMTR('OPERADOR_NECESSARIO','Autorização individual mudou; identifique novamente a pessoa responsável.',403)
+    atual=OperadorMTR.objects.select_for_update(of=('self',)).select_related('usuario').filter(pk=op.pk,empresa=empresa,ativo=True).first()
+    if atual and atual.usuario_id:
+        from django.contrib.auth import get_user_model
+        atual.usuario=get_user_model().objects.select_for_update().get(pk=atual.usuario_id)
+    identidade_igual=bool(atual and atual.identidade()==op.identidade())
+    if identidade_igual and atual.usuario_id:
+        identidade_igual=atual.usuario.get_session_auth_hash()==op.usuario.get_session_auth_hash()
+    if not atual or not atual.identificacao_valida or not getattr(atual,capacidade) or not identidade_igual:
+        raise ErroMTR('OPERADOR_NECESSARIO','A identificação ou autorização mudou; informe o responsável novamente.',403)
     return atual
 
 
@@ -82,7 +115,7 @@ def fingerprint(f):
 
 def rascunho_da_empresa(empresa,id,bloquear=False):
     q=RascunhoMTR.objects.select_for_update() if bloquear else RascunhoMTR.objects
-    r=q.filter(pk=id,empresa=empresa).first()
+    r=q.filter(pk=id,empresa=empresa,excluido_em__isnull=True).first()
     if not r: raise ErroMTR('NAO_ENCONTRADO','Rascunho não encontrado neste contexto.',404)
     if r.frete_id: frete_gestor(empresa,r.frete_id)
     return r
@@ -106,7 +139,9 @@ def rascunho_dto(r):
         'eventos':[{'id':str(e.pk),'acao':e.acao,'criado_em':e.criado_em.isoformat(),'detalhes':e.detalhes} for e in r.eventos.order_by('criado_em','id')]}
 
 
-def evento(r,acao,op=None,**dados): EventoMTR.objects.create(rascunho=r,acao=acao,operador=op,detalhes=primitivo(dados))
+def evento(r,acao,op=None,**dados):
+    if op: dados['responsavel']=op.identidade()
+    EventoMTR.objects.create(rascunho=r,acao=acao,operador=op,detalhes=primitivo(dados))
 def versao(r,esperada):
     if type(esperada) is not int: raise ErroMTR('PRECONDICAO_OBRIGATORIA','Informe a versão do rascunho.',428)
     if r.versao!=esperada: raise ErroMTR('ESTADO_DESATUALIZADO','O rascunho mudou. Recarregue os dados antes de confirmar.',412)
@@ -187,7 +222,7 @@ def revisar(empresa,id,dados,op):
     snapshot={'dados':r.dados,'procedencia':fonte_comercial(empresa,r.frete),'fingerprint_frete':fingerprint(r.frete),
         'catalogo':{'residuo':referencias[0],'versao_fixture':catalogo['versao'],'referencia_operador':catalogo['referencia_operador'],
             'tipos_mock':{k:catalogo[k] for k in ['unidades','tratamentos','estados','acondicionamentos','classes']}},
-        'responsavel':{'operador_id':op.pk,'usuario_id':op.usuario_id,'nome':op.usuario.get_full_name()},
+        'responsavel':op.identidade(),
         'confirmacoes':confirms,'ambiente':'MOCK','aprovado_ambientalmente':False,'versao_schema':'mtr-mvp-mock-v1'}
     rev=RevisaoMTR.objects.create(rascunho=r,versao=r.versao,operador=op,snapshot=snapshot,resumo=hash_dados(snapshot))
     r.estado='APROVADO'; r.versao+=1; r.save()

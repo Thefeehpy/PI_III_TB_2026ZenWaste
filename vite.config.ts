@@ -8,6 +8,8 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
+    // Bancos locais e provas de teste geram muitos arquivos, sem relação com a interface.
+    watch: { ignored: ["**/.workspace/**", "**/test-results/**"] },
     hmr: {
       overlay: false,
     },

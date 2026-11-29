@@ -24,7 +24,7 @@ def permite(*,intencao_id=None,referencia=None,payload_sha256=None):
         if not c or not c.valida_desde<=timezone.now()<c.valida_ate:return False
         d=c.solicitacao.despacho;s=c.escopo;op=c.solicitacao.operador
         if type(s.get('max_tentativas')) is not int:return False
-        if d.simulado or d.estado not in {'PREPARADA','EM_DESPACHO'} or not d.rascunho.empresa.ativo or not op.ativo or not op.usuario.is_active or not op.verificado_homologacao or not op.pode_autorizar:return False
+        if d.simulado or d.estado not in {'PREPARADA','EM_DESPACHO'} or not d.rascunho.empresa.ativo or not op.ativo or not op.identificacao_valida or not op.verificado_homologacao or not op.pode_autorizar:return False
         if d.referencia!=v['referencia'] or d.resumo!=v['payload_sha256'] or d.revisao.resumo!=v['snapshot_sha256']:return False
         if hash_dados(c.solicitacao.escopo)!=c.solicitacao.resumo:return False
         esperado={**v,'finalidade':'API10_EMISSAO_HOMOLOGACAO','ambiente':'https://mtrr-hom.cetesb.sp.gov.br/apiws/rest','metodo':'POST','rota':'/salvarManifestoLote','max_tentativas':1}

@@ -36,7 +36,7 @@ class TestesCompraComFrete(CenarioFretes, TestCase):
 
     def selecionar(self,p,c,empresa=None,chave=None):
         return self.cliente(empresa or self.compradora).post(f'/api/orders/{p["id"]}/shipping/select/',
-            {"cotacao_id":str(c.pk),"confirmar_total":True,"total_centavos":int(c.valor*100)+400},format="json",HTTP_IDEMPOTENCY_KEY=chave or str(uuid4()))
+            {"cotacao_id":str(c.pk),"versao_cotacao":c.versao_negociacao,"confirmar_total":True,"total_centavos":int(c.valor*100)+400},format="json",HTTP_IDEMPOTENCY_KEY=chave or str(uuid4()))
 
     def selecionado(self):
         p,f,c=self.cotado();r=self.selecionar(p,c);self.assertEqual(r.status_code,200,r.data)

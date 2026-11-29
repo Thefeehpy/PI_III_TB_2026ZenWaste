@@ -21,6 +21,7 @@ async function entrar(pagina: Page, papel = "vendedora") {
   await expect(
     pagina.getByRole("heading", { name: "Auditoria de fretes", exact: true }),
   ).toBeVisible();
+  await pagina.getByRole("tab", { name: "Em acompanhamento", exact: true }).click();
 }
 function detalhes(pagina: Page) {
   return pagina
@@ -31,7 +32,7 @@ async function abrirProcesso(pagina: Page, material: string) {
   await pagina
     .locator("article")
     .filter({ hasText: material })
-    .getByRole("button", { name: "Detalhes", exact: true })
+    .getByRole("button", { name: "Ver detalhes", exact: true })
     .click();
   await expect(
     detalhes(pagina).getByRole("tab", { name: "Resumo", exact: true }),

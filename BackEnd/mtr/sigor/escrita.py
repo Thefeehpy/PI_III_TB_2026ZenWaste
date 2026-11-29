@@ -50,6 +50,8 @@ def _concessao(empresa, despacho, op):
              'executor':getattr(settings,'MTR_SIGOR_EXECUTOR_REFERENCIA',''),'max_tentativas':1,
              'ambiente':'https://mtrr-hom.cetesb.sp.gov.br/apiws/rest','metodo':'POST','rota':'/salvarManifestoLote',
              'finalidade':'API10_EMISSAO_HOMOLOGACAO'}
+    if not op.usuario_id:
+        atual.update(responsavel_operador_id=op.pk,responsavel_matricula=op.matricula,responsavel_nome=op.nome_responsavel)
     if any(scope.get(k) != v for k,v in atual.items()) or not op.verificado_homologacao:
         raise ErroMTR('CONCESSAO_DIVERGENTE', 'Confira intenção, pessoa, executor e ambiente autorizados.', 403)
     vinculo = obter_vinculo(empresa,despacho.revisao.snapshot['vinculos']['GERADOR']['id'],'GERADOR')

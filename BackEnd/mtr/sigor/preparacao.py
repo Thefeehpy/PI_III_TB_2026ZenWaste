@@ -122,7 +122,7 @@ def pendencias(empresa,v,op):
         try:documento=identificador(empresa.cnpj)
         except ValueError:documento=None
         if documento!=v['cnpj_informado']:p.append('CNPJ_CADASTRAL_DIVERGENTE')
-    if not op or not op.ativo or not op.usuario.is_active or not v['responsavel_nome'] or op.usuario.get_full_name()!=v['responsavel_nome']:
+    if not op or not op.ativo or not op.identificacao_valida or not v['responsavel_nome'] or op.nome_responsavel!=v['responsavel_nome']:
         p.append('PESSOA_INDIVIDUAL_NAO_IDENTIFICADA')
     elif not op.pode_revisar or not op.pode_autorizar or not op.verificado_homologacao:p.append('PERMISSOES_INDIVIDUAIS_NAO_VERIFICADAS')
     if not v['representacao_confirmada'] or not v['evidencia_representacao_sha256']:p.append('REPRESENTACAO_NAO_COMPROVADA')
@@ -166,7 +166,7 @@ def proposta_publica(empresa):
         'dados':DADOS.copy(),'descricoes':DESCRICOES.copy(),'origem':'CENARIO_DECLARADO_OPERADOR_MTR05B',
         'pendencias':p,'pode_criar_candidato':not p,'revisao_individual_aprovada':False,
         'referencia':None,'snapshot_sha256':None,'payload_sha256':None,
-        'responsavel':op.usuario.get_full_name() if not p else None,'emissao_real_habilitada':False,
+        'responsavel':op.nome_responsavel if not p else None,'emissao_real_habilitada':False,
         'aviso':'Cenário proposto não comprova classificação, compatibilidade ambiental ou poderes de representação.'}
 
 

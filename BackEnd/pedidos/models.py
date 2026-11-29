@@ -39,6 +39,11 @@ class Pedido(models.Model):
     preco_unitario = models.DecimalField(db_column="preco_unitario_acordado", max_digits=12, decimal_places=2)
     valor_total = models.DecimalField(db_column="valor_total", max_digits=14, decimal_places=2)
     modalidade_entrega = models.CharField(db_column="modalidade_entrega", max_length=16, default="pickup")
+    data_coleta = models.DateField(null=True, blank=True)
+    situacao_coleta = models.CharField(max_length=12, blank=True, default="")
+    versao_coleta = models.PositiveIntegerField(default=0)
+    motivo_recusa_coleta = models.CharField(max_length=500, blank=True)
+    coleta_respondida_em = models.DateTimeField(null=True, blank=True)
     nome_comprador = models.CharField(db_column="comprador_nome", max_length=120)
     email_comprador = models.EmailField(db_column="comprador_email", max_length=256)
     documento_comprador = models.CharField(db_column="comprador_cnpj", max_length=14)
@@ -74,10 +79,29 @@ class Pedido(models.Model):
                 condition=models.Q(valor_total__gt=0),
                 name='pedido_total_positivo',
             ),
+            models.CheckConstraint(
+                condition=(models.Q(data_coleta__isnull=True, situacao_coleta="", versao_coleta=0)
+                           | models.Q(data_coleta__isnull=False, modalidade_entrega="pickup", situacao_coleta__in=["pending", "approved", "rejected"], versao_coleta__gte=1)),
+                name="pedido_coleta_coerente",
+            ),
         ]
 
     def __str__(self):
         return self.numero
+
+
+class EventoAgendamentoColeta(models.Model):
+    pedido = models.ForeignKey(Pedido, on_delete=models.PROTECT, related_name="eventos_coleta")
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT)
+    chave = models.CharField(max_length=128)
+    resumo_dados = models.CharField(max_length=64)
+    acao = models.CharField(max_length=16)
+    data_coleta = models.DateField()
+    versao = models.PositiveIntegerField()
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["pedido", "empresa", "chave"], name="coleta_comando_unico_por_empresa")]
 
 
 class TransportePedido(models.Model):
@@ -88,6 +112,9 @@ class TransportePedido(models.Model):
     situacao = models.CharField(max_length=32, default="aguardando_carga")
     valor_material = models.DecimalField(max_digits=14, decimal_places=2)
     valor_frete = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_sugerido_frete = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    cotacao_publica = models.BooleanField(default=False)
+    motivo_recusa_carga = models.CharField(max_length=500, blank=True, default="")
     cotacoes_expiram_em = models.DateTimeField()
     condicoes_carga = models.CharField(max_length=1000, blank=True)
     entrega_informada_em = models.DateTimeField(null=True, blank=True)
@@ -96,6 +123,7 @@ class TransportePedido(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(valor_frete__gte=0), name="transporte_pedido_frete_nao_negativo"),
+            models.CheckConstraint(condition=models.Q(valor_sugerido_frete__isnull=True) | models.Q(valor_sugerido_frete__gt=0), name="transporte_sugestao_positiva"),
             models.CheckConstraint(condition=models.Q(situacao__in=["aguardando_carga", "cotando", "aguardando_pagamento", "contratado", "cancelado"]), name="transporte_pedido_situacao_valida"),
         ]
 

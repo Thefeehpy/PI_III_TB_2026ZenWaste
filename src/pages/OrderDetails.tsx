@@ -45,6 +45,8 @@ import {
 } from "@/lib/payment";
 import { cn } from "@/lib/utils";
 import { CompraComFrete } from "@/features/transportadora/CompraComFrete";
+import { pagamentoIntegrado } from "@/lib/payment-mode";
+import { CompraComRetirada } from "@/features/retirada/AgendamentoColeta";
 
 export default function OrderDetails() {
   const { orderId } = useParams();
@@ -66,6 +68,7 @@ export default function OrderDetails() {
       />
     );
   if (order.shipping) return <CompraComFrete order={order} />;
+  if (order.pickup) return <CompraComRetirada order={order} />;
   const paid = order.status === "paid";
   const canceled = order.status === "canceled";
   const failed = order.status === "failed";
@@ -152,8 +155,9 @@ export default function OrderDetails() {
     >
       <div className="mb-6">
         <DemoNotice>
-          Este pedido é uma simulação. Não há cobrança, reserva de estoque ou
-          solicitação de retirada real.
+          {pagamentoIntegrado()
+            ? "Pedido de homologação, sem cobrança real. A reserva e o estado do pagamento são registrados no sistema; combine a retirada com a vendedora."
+            : "Este pedido é uma simulação. Não há cobrança, reserva de estoque ou solicitação de retirada real."}
         </DemoNotice>
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">

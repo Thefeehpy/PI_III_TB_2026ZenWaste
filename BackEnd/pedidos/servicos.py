@@ -150,6 +150,9 @@ def criar_pedido(empresa, dados, chave_idempotencia):
         })
     vendedora = produto.empresa
     com_frete = dados.get("fulfillment") == "quote"
+    from pedidos.coleta import prazo_proposta, hoje_coleta
+    if not com_frete and (not dados.get("pickupDate") or dados["pickupDate"] < hoje_coleta()):
+        raise ErroRegraNegocio({"pickupDate": "Informe hoje ou uma data futura para a coleta própria."})
     if com_frete:
         from pedidos.fluxo_frete import exigir_homologacao
         exigir_homologacao()
@@ -162,6 +165,9 @@ def criar_pedido(empresa, dados, chave_idempotencia):
         preco_unitario=anuncio.preco_final,
         valor_total=total,
         modalidade_entrega="quote" if com_frete else "pickup",
+        data_coleta=None if com_frete else dados["pickupDate"],
+        situacao_coleta="" if com_frete else "pending",
+        versao_coleta=0 if com_frete else 1,
         nome_comprador=compradora["name"],
         email_comprador=compradora["email"],
         documento_comprador=compradora["document"],
@@ -179,10 +185,16 @@ def criar_pedido(empresa, dados, chave_idempotencia):
             minutes=getattr(settings, 'MINUTOS_COTACAO_PEDIDO', 1440) if com_frete else getattr(settings, 'MINUTOS_RESERVA_PEDIDO', 15)
         ),
     )
+    if not com_frete:
+        pedido.reserva_expira_em = prazo_proposta(pedido.data_coleta, pedido.criado_em)
+        pedido.save(update_fields=["reserva_expira_em"])
+        from pedidos.models import EventoAgendamentoColeta
+        EventoAgendamentoColeta.objects.create(pedido=pedido, empresa=empresa, chave=chave, resumo_dados=resumo_dados,
+                                              acao="criar", data_coleta=pedido.data_coleta, versao=1)
     _sincronizar_reserva_pedido(pedido)
     if com_frete:
         from pedidos.fluxo_frete import criar_transporte
-        criar_transporte(pedido, dados["destination"])
+        criar_transporte(pedido, dados["destination"], dados.get("freightBudget"), dados.get("carrierIds", []))
     return pedido
 
 
@@ -220,6 +232,9 @@ def _restabelecer_reserva_pedido(pedido):
         )
         if pedido.modalidade_entrega == "quote":
             pedido.reserva_expira_em = min(pedido.reserva_expira_em, pedido.transporte.cotacoes_expiram_em)
+        if pedido.data_coleta:
+            from pedidos.coleta import fim_do_dia
+            pedido.reserva_expira_em = min(pedido.reserva_expira_em, fim_do_dia(pedido.data_coleta))
     pedido.save(update_fields=['situacao', 'reserva_expira_em', 'atualizado_em'])
     _sincronizar_reserva_pedido(pedido)
 
@@ -321,6 +336,9 @@ def iniciar_pagamento(pedido_id, empresa, metodo, dados, chave_idempotencia, *, 
             raise ErroRegraNegocio({"message": "Pedido nao encontrado."})
         if pedido.cancelamento_solicitado:
             raise ErroConflito("O cancelamento deste pedido esta sendo processado.")
+
+        from pedidos.coleta import validar_pagamento_coleta
+        validar_pagamento_coleta(pedido)
 
         if pedido.modalidade_entrega == "quote":
             from pedidos.fluxo_frete import validar_pagamento

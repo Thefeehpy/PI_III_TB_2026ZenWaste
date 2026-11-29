@@ -59,6 +59,9 @@ def serializar_pedido(pedido):
         from pedidos.fluxo_frete import transporte_dto
         resultado["shipping"] = transporte_dto(pedido)
     resultado["reservationExpiresAt"] = pedido.reserva_expira_em.isoformat()
+    from pedidos.coleta import dto_coleta
+    if pedido.data_coleta:
+        resultado["pickup"] = dto_coleta(pedido)
     if pedido.pago_em:
         resultado["paidAt"] = pedido.pago_em.isoformat()
     if metodo:
@@ -125,6 +128,43 @@ class VisaoSelecaoFrete(VisaoAPIZenWaste):
         from pedidos.fluxo_frete import selecionar_cotacao
         pedido = selecionar_cotacao(empresa, pk, requisicao.data, requisicao.headers.get("Idempotency-Key"))
         return Response(serializar_pedido(pedido))
+
+
+class VisaoSolicitacoesColeta(VisaoAPIZenWaste):
+    def get(self, requisicao):
+        empresa, erro = exigir_empresa(requisicao)
+        if erro:
+            return erro
+        from pedidos.servicos import atualizar_situacao_pedido
+        pedidos = Pedido.objects.filter(anuncio__produto__empresa=empresa, data_coleta__isnull=False).order_by('-atualizado_em')
+        return Response({"items": [serializar_solicitacao_coleta(atualizar_situacao_pedido(p)) for p in pedidos]})
+
+
+def serializar_solicitacao_coleta(pedido):
+    resultado = serializar_pedido(pedido)
+    # A vendedora responde ao agendamento; os dados do pagamento ficam com a compradora.
+    for campo in ("pix", "card", "method"):
+        resultado.pop(campo, None)
+    return resultado
+
+
+class VisaoPropostaColeta(VisaoAPIZenWaste):
+    decisao = False
+
+    def post(self, requisicao, pk):
+        empresa, erro = exigir_empresa(requisicao)
+        if erro:
+            return erro
+        from pedidos.serializers import SerializadorPropostaColeta, SerializadorDecisaoColeta
+        from pedidos.coleta import alterar_coleta
+        entrada = (SerializadorDecisaoColeta if self.decisao else SerializadorPropostaColeta)(data=requisicao.data)
+        entrada.is_valid(raise_exception=True)
+        pedido = alterar_coleta(empresa, pk, entrada.validated_data, requisicao.headers.get("Idempotency-Key"), decisao=self.decisao)
+        return Response(serializar_solicitacao_coleta(pedido) if self.decisao else serializar_pedido(pedido))
+
+
+class VisaoDecisaoColeta(VisaoPropostaColeta):
+    decisao = True
 
 
 class VisaoAPIPagamentoCartao(VisaoAPIZenWaste):

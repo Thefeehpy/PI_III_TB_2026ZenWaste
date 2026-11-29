@@ -4,6 +4,17 @@ from app.excecoes import ErroRegraNegocio
 from empresas.models import PapelEmpresa
 
 
+def oportunidade_publica_para(empresa, frete):
+    from django.utils import timezone
+    t = getattr(frete, "contratacao_pedido", None)
+    return bool(empresa and empresa.ativo and t and t.cotacao_publica and t.situacao == "cotando"
+        and frete.situacao == "em_cotacao" and frete.modalidade == "cotar"
+        and t.cotacoes_expiram_em > timezone.now() and t.pedido.reserva_expira_em > timezone.now()
+        and t.pedido.situacao in ("awaiting_payment", "failed") and not t.pedido.cancelamento_solicitado
+        and empresa.pk not in (frete.empresa_vendedora_id, frete.empresa_compradora_id)
+        and empresa.papeis.filter(codigo=PapelEmpresa.Codigo.TRANSPORTADORA).exists())
+
+
 class ErroAcessoFrete(ErroRegraNegocio):
     codigo_http = 403
 
@@ -44,5 +55,5 @@ def exigir_transportadora(empresa):
 
 def exigir_envio_cotacao(empresa, frete):
     exigir_transportadora(empresa)
-    if not frete.convites.filter(transportadora=empresa).exists():
+    if not frete.convites.filter(transportadora=empresa).exists() and not oportunidade_publica_para(empresa, frete):
         raise ErroAcessoFrete("A transportadora precisa de um convite para enviar sua cotação.")

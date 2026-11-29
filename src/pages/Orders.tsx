@@ -18,6 +18,7 @@ import {
   methodLabels,
 } from "@/lib/payment";
 import { cn } from "@/lib/utils";
+import { pagamentoIntegrado } from "@/lib/payment-mode";
 
 const filters = [
   { id: "all", label: "Todas" },
@@ -86,15 +87,14 @@ export default function Orders() {
           </Button>
         </div>
         <DemoNotice>
-          Os pedidos de teste ficam disponíveis nesta sessão do navegador,
-          separados por conta. Nenhuma compra real é realizada.
+          {pagamentoIntegrado() ? "Pedidos de homologação vinculados à sua empresa. Os pagamentos são de teste." : "Os pedidos de teste ficam disponíveis nesta sessão do navegador, separados por conta. Nenhuma compra real é realizada."}
         </DemoNotice>
         <div className="my-7 grid gap-3 sm:grid-cols-3">
           {[
             {
               label: "Pedidos realizados",
               value: String(orders.length),
-              detail: "nesta sessão",
+              detail: pagamentoIntegrado() ? "registrados para sua empresa" : "nesta sessão",
             },
             {
               label: "Compras confirmadas",
@@ -195,6 +195,7 @@ export default function Orders() {
                       </p>
                     </div>
                   </div>
+                  {order.pickup && <p className="text-sm font-medium text-primary">Retirada em {order.pickup.date.split("-").reverse().join("/")} · {order.pickup.status === "pending" ? "aguardando aprovação do dia" : order.pickup.status === "approved" ? "dia aprovado" : "proponha outra data"}</p>}
                   <div className="flex items-center justify-between gap-5 sm:flex-col sm:items-end">
                     <p className="text-lg font-extrabold text-primary">
                       {formatMoney(order.totalCents)}

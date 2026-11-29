@@ -5,6 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EstadoConsulta } from "@/components/EstadoConsulta";
 import { SeletorResiduo } from "./SeletorResiduo";
+import { ResponsavelMTR } from "./ResponsavelMTR";
+import type { ResponsavelMTR as Identificacao } from "./servico";
 import { PainelMTROperacional } from "./PainelMTROperacional";
 import { lerIntencao, lerRascunho, novaChaveMTR, resultadoIncerto, servicoMTR as api, type CampoMTR, type CatalogosMTR, type DadosAmbientais, type IntencaoMTR, type OperacaoMTR, type RascunhoMTR } from "./servico";
 
@@ -32,7 +34,7 @@ export function JornadaMTR() {
   const [rascunho, setRascunho] = useState<RascunhoMTR | null>(null); const [dados, setDados] = useState<DadosAmbientais>({});
   const [pendencias, setPendencias] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null); const [aviso, setAviso] = useState(""); const [retry, setRetry] = useState(0);
-  const [usuario, setUsuario] = useState(""); const [senha, setSenha] = useState(""); const [pessoa, setPessoa] = useState<{ token: string; nome: string } | null>(null);
+  const [pessoa, setPessoa] = useState<Identificacao | null>(null);
   const [confirmou, confirmar] = useState(false); const [cenario, setCenario] = useState("sucesso");
   const [pendente, setPendente] = useState<{ chave: string; receber: (v: unknown) => void } | null>(null);
   const bloqueado = busy || loading || !!pendente;
@@ -66,7 +68,7 @@ export function JornadaMTR() {
   async function acao<T>(enviar: (chave: string) => Promise<T>, normalizar: (v: unknown) => T, sucesso: (v: T) => void) {
     if (bloqueado) return;
     setBusy(true); setErro(null); setAviso(""); let chave = "";
-    try { chave = novaChaveMTR(); sucesso(await enviar(chave)); setAviso("Operação local registrada. Emissão real permanece bloqueada."); }
+    try { chave = novaChaveMTR(); const valor = await enviar(chave); sucesso(valor); setAviso("Operação local registrada. Emissão real permanece bloqueada."); return valor; }
     catch (e) {
       if (chave && resultadoIncerto(e)) { setPendente({ chave, receber: v => sucesso(normalizar(v)) }); setErro("Resultado ainda não confirmado. Consulte o comando original antes de tentar outra operação."); }
       else falha(e);
@@ -79,14 +81,14 @@ export function JornadaMTR() {
     catch { setErro("Comando ainda não confirmado. A ausência de recibo não libera uma nova emissão. Preserve a referência e consulte novamente."); }
     finally { setBusy(false); }
   }
-  async function identificar() {
-    setBusy(true); setErro(null);
-    try { setPessoa(await api.sessao(usuario, senha)); setAviso("Pessoa identificada no ZenWaste. Isso não comprova habilitação SIGOR."); }
-    catch (e) { setPessoa(null); falha(e); } finally { setSenha(""); setBusy(false); }
-  }
   async function validar() {
-    if (!rascunho) return; setBusy(true); setErro(null);
-    try { const v = await api.validar(rascunho.id); setPendencias(v.pendencias); setAviso(v.valido_para_mock ? "Dados salvos aptos apenas à revisão MOCK." : "Há pendências nos dados salvos. Corrija e salve antes de revisar."); }
+    if (!rascunho || bloqueado) return;
+    if (editavel && JSON.stringify(dados) !== JSON.stringify(rascunho.dados)) {
+      const salvo = await acao(k => api.salvar(rascunho, dados, k), lerRascunho, receber);
+      if (!salvo) return;
+    }
+    setBusy(true); setErro(null);
+    try { const v = await api.validar(rascunho.id); setPendencias(v.pendencias); if (v.valido_para_mock && !Object.keys(v.pendencias).length) mudarEtapa(3); setAviso(v.valido_para_mock ? "Dados salvos aptos apenas à revisão MOCK." : "Há pendências nos dados salvos. Corrija e salve antes de revisar."); }
     catch (e) { falha(e); } finally { setBusy(false); }
   }
   function exemplo() {
@@ -136,14 +138,14 @@ export function JornadaMTR() {
           <details><summary className="cursor-pointer text-sm font-medium">Dados opcionais de expedição</summary><div className="mt-3 grid gap-4 md:grid-cols-2">{["dataExpedicao", "nomeMotorista", "placaVeiculo", "observacoes"].map(input)}</div></details>
           <Button onClick={() => void acao(k => api.salvar(rascunho, dados, k), lerRascunho, receber)}>Salvar dados do rascunho</Button>
         </fieldset>
-        <Button variant="outline" disabled={bloqueado} onClick={() => void validar()}>Validar dados salvos</Button>
+        <Button disabled={bloqueado} onClick={() => void validar()}>Validar e continuar</Button>
         {Object.keys(pendencias).length > 0 && <ul role="alert" className="list-disc space-y-1 pl-5 text-sm text-destructive">{Object.entries(pendencias).map(([k, v]) => <li key={k}>{k}: {v}</li>)}</ul>}
       </>}
     </CardContent></Card>}
     {etapa === 3 && <div className="space-y-4">
-      <Card><CardHeader><CardTitle>Identificação individual no ZenWaste</CardTitle></CardHeader><CardContent>
-        <p className="mb-3 text-sm text-muted-foreground">O login da empresa não identifica a pessoa. Use um usuário individual vinculado à geradora. Não informe CPF/senha SIGOR.</p>
-        {pessoa ? <p role="status">Responsável: <strong>{pessoa.nome}</strong> · identidade local; habilitação SIGOR não comprovada.</p> : <form onSubmit={e => { e.preventDefault(); void identificar(); }} className="grid gap-3 md:grid-cols-3"><label className="text-sm">Usuário individual<Input value={usuario} autoComplete="username" onChange={e => setUsuario(e.target.value)} disabled={bloqueado} /></label><label className="text-sm">Senha individual ZenWaste<Input type="password" value={senha} autoComplete="current-password" onChange={e => setSenha(e.target.value)} disabled={bloqueado} /></label><Button className="self-end" disabled={bloqueado || !usuario || !senha}>Identificar responsável</Button></form>}
+      <Card><CardHeader><CardTitle>Responsável pelo MTR</CardTitle></CardHeader><CardContent>
+        <p className="mb-3 text-sm text-muted-foreground">A empresa declara o nome e a matrícula de quem revisa este MTR.</p>
+        <ResponsavelMTR pessoa={pessoa} disabled={bloqueado} registrar={setPessoa} falha={falha} />
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Revisão e autorização exclusivamente MOCK</CardTitle></CardHeader><CardContent className="space-y-4">
         {!rascunho ? <p>Prepare e salve o rascunho antes de revisar.</p> : <>

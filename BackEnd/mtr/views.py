@@ -80,6 +80,13 @@ class CatalogosMTR(VisaoMTR):
         return Response(data)
 
 
+class ResponsavelMTR(VisaoMTR):
+    throttle_classes=[LimiteSessaoOperador]
+    def post(self,request):
+        data=self.entrada(contratos.DeclaracaoResponsavelMTR)
+        return Response(s.declarar_responsavel(self.empresa,data['nome'],data['matricula']),status=201)
+
+
 class SessaoMTR(VisaoMTR):
     throttle_classes=[LimiteSessaoOperador]
     def post(self,request):
@@ -89,7 +96,7 @@ class SessaoMTR(VisaoMTR):
 
 class ListaRascunhosMTR(VisaoMTR):
     def get(self,request):
-        q=RascunhoMTR.objects.filter(empresa=self.empresa)
+        q=RascunhoMTR.objects.filter(empresa=self.empresa,excluido_em__isnull=True)
         if request.query_params.get('tipo')=='HOMOLOGACAO_INDEPENDENTE':q=q.filter(ambiente='HOMOLOGACAO')
         fid=request.query_params.get('frete_id')
         if fid:
@@ -112,6 +119,21 @@ class DetalheRascunhoMTR(VisaoMTR):
             return self.comando(f'operacional-salvar:{id}',data,lambda:operacional.salvar(self.empresa,id,data))
         data=self.entrada(contratos.AlteracaoRascunhoMTR)
         return self.comando(f'salvar:{id}',data,lambda:s.salvar_rascunho(self.empresa,id,data))
+
+
+class PainelMTR(VisaoMTR):
+    def get(self, request):
+        from mtr.painel import consultar
+        consulta = contratos.ConsultaPainelMTR(data=request.query_params)
+        consulta.is_valid(raise_exception=True)
+        return Response(consultar(self.empresa, consulta.validated_data))
+
+
+class ExclusaoRascunhoMTR(VisaoMTR):
+    def post(self, request, id):
+        from mtr.painel import excluir
+        dados = self.entrada(contratos.ExclusaoRascunhoMTR)
+        return self.comando(f'excluir-rascunho:{id}', dados, lambda: excluir(self.empresa, id, dados))
 
 
 class ValidacaoMTR(VisaoMTR):

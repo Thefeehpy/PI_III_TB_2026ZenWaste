@@ -164,8 +164,8 @@ def revisar_ambiental(empresa,rascunho_id,dados,op):
     snapshot={'schema':'mtr-sigor-preparacao-v1','dados':r.dados,'versao_rascunho':r.versao,'fingerprint_frete':fingerprint_operacao(r),
         'procedencia':procedencia(r),'contexto_operacional':r.contexto,'vinculos':{p:vinculo_dto(v) for p,v in vinculos.items()},
         'catalogos':{p:{k:v for k,v in captura_dto(c).items() if k!='itens'} for p,c in caps.items()},'catalogo_validacao':selecionados,'confirmacoes':conf,
-        'responsavel':{'operador_id':op.pk,'usuario_id':op.usuario_id,'nome':op.usuario.get_full_name()},
-        'habilitacao_origem':'DECLARACAO_INDIVIDUAL_COM_EVIDENCIA','emissao_real_habilitada':False}
+        'responsavel':op.identidade(),
+        'habilitacao_origem':'DECLARACAO_EMPRESARIAL_COM_EVIDENCIA' if not op.usuario_id else 'DECLARACAO_INDIVIDUAL_COM_EVIDENCIA','emissao_real_habilitada':False}
     rev=RevisaoAmbientalSIGOR.objects.create(rascunho=r,operador=op,snapshot=primitivo(snapshot),resumo=hash_dados(snapshot))
     return {'id':str(rev.pk),'rascunho_id':str(r.pk),'resumo':rev.resumo,'emissao_real_habilitada':False},201
 

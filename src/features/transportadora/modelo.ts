@@ -2,6 +2,9 @@ export type SecaoTransportadora = "oportunidades" | "cotacoes" | "contratados" |
 export type SituacaoTransporte = "aguardando_coleta" | "retirada_registrada" | "recebido" | "cancelado";
 
 export interface FreteTransportadora {
+  cotacaoDetalhada?: import("@/features/auditoria-fretes/tipos-api").CotacaoFreteDTO | null;
+  valorSugeridoCentavos?: number | null;
+  negociacaoAberta?: boolean;
   compraComFrete?: boolean;
   entregaInformada?: boolean;
   mtrDisponivel?: boolean;

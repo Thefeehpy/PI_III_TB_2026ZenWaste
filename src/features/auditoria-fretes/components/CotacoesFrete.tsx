@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogoOperacaoFrete } from "./ControlesAuditoriaIntegrada";
 import { apresentarMoeda } from "../apresentacao-api";
 import type { CotacaoFreteDTO, FreteDetalheDTO } from "../tipos-api";
 
-export function CotacoesFrete({ cotacoes, podeGerenciar, executando, erro, registrar, aprovar, atualizar, aoRevisar }: {
+export function CotacoesFrete({ cotacoes, podeGerenciar, executando, erro, registrar, aprovar, atualizar, aoRevisar, rodapeCotacao }: {
   cotacoes: CotacaoFreteDTO[]; podeGerenciar: boolean; executando: boolean; erro: string | null;
   registrar: () => void; aprovar: (id: string) => Promise<FreteDetalheDTO | null>; atualizar: () => void;
   aoRevisar?: () => void;
+  rodapeCotacao?: (cotacao: CotacaoFreteDTO) => ReactNode;
 }) {
   const [selecionada, selecionar] = useState<CotacaoFreteDTO | null>(null);
   return <section aria-label="Propostas de transporte" className="space-y-4">
@@ -19,6 +20,7 @@ export function CotacoesFrete({ cotacoes, podeGerenciar, executando, erro, regis
         <span className="rounded-full border px-3 py-1 text-xs">{c.aprovada ? "Proposta aprovada" : "Proposta não aprovada"}</span></div>
       <p>Valor proposto: {apresentarMoeda(c.valor)} · Prazo: {c.prazo_dias} dia(s)</p>
       {c.observacao && <p className="break-words">Observação: {c.observacao}</p>}
+      {rodapeCotacao?.(c)}
       {podeGerenciar && !c.aprovada && <Button disabled={executando} variant="outline" onClick={() => { aoRevisar?.(); selecionar(c); }}>Revisar aprovação</Button>}
     </article>)}
     <DialogoOperacaoFrete aberto={Boolean(selecionada)} aoAbrir={aberto => { if (!aberto) selecionar(null); }} titulo="Aprovar cotação"

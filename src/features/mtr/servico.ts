@@ -1,6 +1,7 @@
 import { requisitar, ErroApi } from "@/services/cliente-http";
 
 export type DadosAmbientais = Record<string, string | number | null>;
+export interface ResponsavelMTR { token: string; nome: string; matricula: string }
 export interface CampoMTR { campo: string; valor: string | number | null; fonte: string | null; identificador_origem: string | null; situacao: string; pendencias: { codigo: string; mensagem: string; tipo: string }[]; requer_validacao_humana: boolean }
 export interface OperacaoMTR { id: string; referencia: string; material: string; quantidade: string; unidade: string; situacao: string; origem_cadastro: string }
 export interface ItemCatalogo { codigo: string | number; descricao: string; origem?: string; perigoso?: boolean | null }
@@ -64,6 +65,12 @@ export const servicoMTR = {
     const r = obj(await requisitar<unknown>(base + "/sessoes-operador/", { method: "POST", body: JSON.stringify({ usuario, senha }) }));
     texto(r.token_operador); texto(obj(r.operador).nome); if (r.emissao_real_habilitada !== false) throw erroContrato();
     return { token: r.token_operador as string, nome: obj(r.operador).nome as string };
+  },
+  async declararResponsavel(nome: string, matricula: string): Promise<ResponsavelMTR> {
+    const r = obj(await requisitar<unknown>(base + "/responsaveis/", { method: "POST", body: JSON.stringify({ nome, matricula }) }));
+    const p = obj(r.operador);
+    if (r.emissao_real_habilitada !== false || p.tipo_identificacao !== "DECLARACAO_EMPRESA") throw erroContrato();
+    return { token: texto(r.token_operador), nome: texto(p.nome), matricula: texto(p.matricula) };
   },
   criar(frete: string, key: string) { return comando("/rascunhos/", "POST", { frete_id: frete }, key).then(lerRascunho); },
   salvar(r: RascunhoMTR, dados: DadosAmbientais, key: string) { return comando(`/rascunhos/${r.id}/`, "PATCH", { versao: r.versao, dados }, key).then(lerRascunho); },

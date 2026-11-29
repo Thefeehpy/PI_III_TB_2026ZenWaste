@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useAuth } from "@/contexts/AuthContext";
+import { rotaPainelEmpresa } from "@/lib/rotas-autenticacao";
 import logo from "@/assets/logo-zenwaste.png";
 
 const links = [
@@ -58,7 +59,7 @@ export function MarketplaceNavbar() {
           <ThemeToggle />
 
           <Button variant="outline" size="sm" asChild>
-            <Link to="/dashboard">
+            <Link to={rotaPainelEmpresa(user)}>
               <LayoutDashboard className="mr-2 h-4 w-4" />
               Painel
             </Link>
@@ -129,7 +130,7 @@ export function MarketplaceNavbar() {
 
             <div className="space-y-3 border-t border-border pt-6">
               <Button variant="outline" className="w-full justify-start" asChild>
-                <Link to="/dashboard" onClick={handleNavigation}>
+                <Link to={rotaPainelEmpresa(user)} onClick={handleNavigation}>
                   <LayoutDashboard className="mr-2 h-4 w-4" />
                   Painel
                 </Link>

@@ -1,0 +1,105 @@
+"""Fila empresarial do MTR e descarte auditável de rascunhos independentes."""
+from django.core.paginator import Paginator, InvalidPage
+from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
+
+from fretes.models import Frete
+from mtr import servicos_mvp as s
+from mtr.models import RascunhoMTR, RevisaoMTR, RevisaoAmbientalSIGOR, DespachoSIGOR, IntencaoMTR
+
+
+def rascunhos(empresa):
+    return RascunhoMTR.objects.filter(empresa=empresa, ambiente="HOMOLOGACAO", excluido_em__isnull=True).annotate(
+        tem_revisao=Exists(RevisaoMTR.objects.filter(rascunho_id=OuterRef("pk"))),
+        tem_revisao_ambiental=Exists(RevisaoAmbientalSIGOR.objects.filter(rascunho_id=OuterRef("pk"))),
+        tem_despacho=Exists(DespachoSIGOR.objects.filter(rascunho_id=OuterRef("pk"))),
+        tem_intencao=Exists(IntencaoMTR.objects.filter(revisao__rascunho_id=OuterRef("pk"))),
+    )
+
+
+def condicao_rascunho():
+    return Q(frete__isnull=True, estado="RASCUNHO", tem_revisao=False,
+             tem_revisao_ambiental=False, tem_despacho=False, tem_intencao=False)
+
+
+def excluir(empresa, id, dados):
+    r = s.rascunho_da_empresa(empresa, id, True)
+    s.versao(r, dados["versao"])
+    if not rascunhos(empresa).filter(pk=r.pk).filter(condicao_rascunho()).exists():
+        raise s.ErroMTR("EXCLUSAO_NAO_PERMITIDA", "Somente rascunhos de teste sem revisão ou emissão podem ser excluídos.")
+    r.excluido_em = timezone.now()
+    r.versao += 1
+    r.save(update_fields=["excluido_em", "versao", "atualizado_em"])
+    s.evento(r, "rascunho_excluido", empresa_id=empresa.pk, historico_preservado=True)
+    return {"id": str(r.pk), "excluido": True}, 200
+
+
+def cargas_pendentes(empresa):
+    oficial = DespachoSIGOR.objects.filter(rascunho__frete_id=OuterRef("pk"), simulado=False, estado="CONFIRMADA")
+    pagas = Q(contratacao_pedido__situacao="contratado", pedido__situacao="paid")
+    pagamento = Q(contratacao_pedido__situacao="aguardando_pagamento", pedido__situacao__in=["awaiting_payment", "pending", "failed"],
+                  pedido__reserva_expira_em__gt=timezone.now(), pedido__cancelamento_solicitado=False)
+    return Frete.objects.filter(empresa_vendedora=empresa).exclude(situacao="cancelado").annotate(
+        mtr_oficial=Exists(oficial)).filter(pagas | pagamento).filter(mtr_oficial=False)
+
+
+def _resumo(r):
+    d = getattr(r, "despachosigor", None)
+    f = r.frete
+    pode_excluir = bool(not f and r.estado == "RASCUNHO" and not (r.tem_revisao or r.tem_revisao_ambiental or r.tem_despacho or r.tem_intencao))
+    return {
+        "id": str(r.pk), "rascunho_id": str(r.pk), "frete_id": str(f.pk) if f else None,
+        "versao": r.versao, "referencia": f.numero_pedido if f else d.referencia if d else f"Rascunho {str(r.pk)[:8]}",
+        "material": f.material if f else str(r.dados.get("resCodigoIbama") or "Resíduo a definir"),
+        "quantidade": str(f.quantidade) if f else str(r.dados.get("marQuantidade") or ""),
+        "unidade": f.unidade if f else str(r.contexto.get("descricoes", {}).get("uniCodigo") or ""),
+        "compradora": f.empresa_compradora.razao_social if f else None,
+        "transportadora": f.transportadora.razao_social if f and f.transportadora else None,
+        "situacao": "rascunho" if pode_excluir else "processado",
+        "processamento": d.estado if d else r.estado,
+        "simulado": bool(d and d.simulado), "emissao_oficial": bool(d and not d.simulado and d.estado == "CONFIRMADA"),
+        "pode_excluir": pode_excluir,
+        "atualizado_em": r.atualizado_em.isoformat(),
+    }
+
+
+def consultar(empresa, dados):
+    cargas = cargas_pendentes(empresa)
+    todos = rascunhos(empresa)
+    iniciais = todos.filter(condicao_rascunho())
+    historico = todos.exclude(condicao_rascunho()).exclude(frete_id__in=cargas.values("pk"))
+    contagens = {"aguardando_pagamento": cargas.exclude(pedido__situacao="paid").count(),
+                 "aguardando_emissao": cargas.filter(pedido__situacao="paid").count(),
+                 "rascunhos": iniciais.count(), "historico": historico.count()}
+    secao = dados["secao"]
+    if secao == "cargas":
+        q = cargas.select_related("pedido", "transportadora", "empresa_compradora", "rascunho_mtr", "rascunho_mtr__despachosigor", "contratacao_pedido__cotacao__transportadora").order_by("-criado_em", "-id")
+        if dados.get("busca"):
+            q = q.filter(Q(numero_pedido__icontains=dados["busca"]) | Q(material__icontains=dados["busca"]) | Q(empresa_compradora__razao_social__icontains=dados["busca"]))
+    else:
+        q = (iniciais if secao == "rascunhos" else historico).select_related("frete", "frete__empresa_compradora", "frete__transportadora", "despachosigor").order_by("-atualizado_em", "-id")
+        if dados.get("busca"):
+            q = q.filter(Q(frete__numero_pedido__icontains=dados["busca"]) | Q(dados__resCodigoIbama__icontains=dados["busca"]) | Q(despachosigor__referencia__icontains=dados["busca"]))
+    paginador = Paginator(q, dados["tamanho_pagina"])
+    try:
+        pagina = paginador.page(dados["pagina"])
+    except InvalidPage:
+        raise s.ErroMTR("PAGINA_INVALIDA", "Página não disponível.", 400) from None
+    resultados = []
+    for item in pagina:
+        if secao != "cargas":
+            resultados.append(_resumo(item))
+            continue
+        r = getattr(item, "rascunho_mtr", None)
+        d = getattr(r, "despachosigor", None) if r else None
+        pago = item.pedido.situacao == "paid"
+        transportadora = item.transportadora or (item.contratacao_pedido.cotacao.transportadora if item.contratacao_pedido.cotacao_id else None)
+        resultados.append({"id": str(item.pk), "frete_id": str(item.pk), "rascunho_id": str(r.pk) if r else None,
+            "versao": r.versao if r else None, "referencia": item.numero_pedido, "material": item.material,
+            "quantidade": str(item.quantidade), "unidade": item.unidade, "compradora": item.empresa_compradora.razao_social,
+            "transportadora": transportadora.razao_social if transportadora else None,
+            "situacao": "aguardando_emissao" if pago else "aguardando_pagamento", "processamento": d.estado if d else r.estado if r else "PAGAMENTO_PENDENTE",
+            "simulado": bool(d and d.simulado), "emissao_oficial": False, "pode_excluir": False,
+            "atualizado_em": r.atualizado_em.isoformat() if r else item.criado_em.isoformat()})
+    return {"resultados": resultados, "contagens": contagens,
+            "paginacao": {"pagina": pagina.number, "tamanho_pagina": paginador.per_page, "total": paginador.count, "total_paginas": paginador.num_pages}}

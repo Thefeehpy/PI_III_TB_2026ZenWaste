@@ -6,6 +6,18 @@ import { freteSintetico, listaFretesSintetica } from "@/test/fixtures/fretes";
 import type { FreteDetalheDTO, ListaFretesDTO } from "./tipos-api";
 
 beforeEach(() => localStorage.clear());
+
+it("ignora resposta atrasada de outra seção e reinicia a paginação", async () => {
+  const servico = servicoSintetico();
+  let concluirAntiga: (valor: ListaFretesDTO) => void;
+  vi.mocked(servico.listar).mockImplementationOnce(() => new Promise(concluir => { concluirAntiga = concluir; }));
+  const { result } = renderHook(() => useConsultaAuditoriaApi("1", true, servico, undefined, "aguardando_aprovacao"));
+  act(() => result.current.alterarConsulta({ secao: "acompanhamento" }));
+  await waitFor(() => expect(result.current.fretes).not.toBeNull());
+  await act(async () => concluirAntiga({ ...listaFretesSintetica(), resultados: [freteSintetico({ material: "Seção antiga" })] }));
+  expect(result.current.consulta).toMatchObject({ secao: "acompanhamento", pagina: 1 });
+  expect(result.current.fretes.resultados[0].material).toBe("Material sintético");
+});
 function servicoSintetico() {
   const servico = criarServicoHttpAuditoriaFretes();
   vi.spyOn(servico, "listar").mockResolvedValue(listaFretesSintetica());

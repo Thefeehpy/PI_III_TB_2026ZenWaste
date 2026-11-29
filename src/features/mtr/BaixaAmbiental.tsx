@@ -7,7 +7,7 @@ import { operacionalMTR } from "./operacional-api";
 import type { FreteDetalheDTO } from "@/features/auditoria-fretes/tipos-api";
 
 export function BaixaAmbiental({ frete }: { frete: FreteDetalheDTO }) {
-  const [usuario, setUsuario] = useState(""); const [senha, setSenha] = useState("");
+  const [nome, setNome] = useState(""); const [matricula, setMatricula] = useState("");
   const [data, setData] = useState(""); const [motorista, setMotorista] = useState(""); const [placa, setPlaca] = useState("");
   const [quantidade, setQuantidade] = useState(""); const [justificativa, setJustificativa] = useState("");
   const [confirmar, setConfirmar] = useState(false); const [busy, setBusy] = useState(false); const [aviso, setAviso] = useState("");
@@ -17,11 +17,11 @@ export function BaixaAmbiental({ frete }: { frete: FreteDetalheDTO }) {
   if (!frete.entrega || !mtr?.number) return null;
   const encerrado = mtr.receiptStatus && mtr.receiptStatus !== "pendente";
   return <details className="rounded-xl border p-4"><summary className="cursor-pointer font-medium">Recebimento ambiental do MTR</summary>
-    <p className="my-3 text-sm">Ação exclusiva da destinadora habilitada. O recebimento comercial já foi confirmado; a baixa ambiental exige revisão e identificação individual. Quantidade emitida: {mtr.quantity || "consulte o documento"} {mtr.unit || ""}.</p>
+    <p className="my-3 text-sm">Ação da destinadora habilitada. Confira os dados e informe o responsável pelo recebimento. Quantidade emitida: {mtr.quantity || "consulte o documento"} {mtr.unit || ""}.</p>
     {encerrado ? <p role="status">Estado da baixa: {mtr.receiptStatus}. {mtr.receiptStatus === "indeterminado" && "Consulte a CETESB com o responsável. Novo envio está bloqueado."}</p> : <form onSubmit={async e => {
       e.preventDefault(); if (trava.current) return; trava.current = true; setBusy(true); setAviso("");
       try {
-        const pessoa = await operacionalMTR.sessao(usuario, senha); setSenha("");
+        const pessoa = await operacionalMTR.declararResponsavel(nome.trim(), matricula.trim());
         setIniciada(true);
         const r = await requisitar<{ estado: string }>(`/mtr/fretes/${frete.id}/recebimento/`, { method: "POST", headers: { "X-MTR-Actor-Token": pessoa.token, "Idempotency-Key": chave.current }, body: JSON.stringify({ dataRecebimento: new Date(data).toISOString(), nomeMotorista: motorista, placaVeiculo: placa, quantidadeRecebida: quantidade, justificativa, confirmar }) });
         setAviso(`Estado da baixa: ${r.estado}. Atualize o acompanhamento para consultar o registro.`);
@@ -29,15 +29,15 @@ export function BaixaAmbiental({ frete }: { frete: FreteDetalheDTO }) {
         if (e instanceof ErroApi && e.status >= 400 && e.status < 500 && e.status !== 409) { setIniciada(false); chave.current = crypto.randomUUID(); }
         setAviso(e instanceof Error ? e.message : "Não foi possível confirmar a baixa. Atualize o acompanhamento antes de tentar novamente.");
       }
-      finally { setSenha(""); setBusy(false); trava.current = false; }
+      finally { setBusy(false); trava.current = false; }
     }} className="space-y-4">
       <fieldset disabled={busy || iniciada} className="grid gap-3 sm:grid-cols-2">
         {([["data", "Data e hora do recebimento", "datetime-local", data, setData], ["motorista", "Nome do motorista", "text", motorista, setMotorista], ["placa", "Placa do veículo", "text", placa, setPlaca], ["quantidade", "Quantidade recebida na unidade do MTR", "number", quantidade, setQuantidade]] as const).map(([id, rotulo, tipo, valor, alterar]) => <div key={id}><Label htmlFor={`baixa-${id}`}>{rotulo}</Label><Input id={`baixa-${id}`} type={tipo} step={tipo === "number" ? "0.001" : undefined} min={tipo === "number" ? "0.001" : undefined} required maxLength={120} value={valor} onChange={e => alterar(id === "placa" ? e.target.value.toUpperCase() : e.target.value)} /></div>)}
         <div className="sm:col-span-2"><Label htmlFor="baixa-justificativa">Observações e justificativa de diferença</Label><Input id="baixa-justificativa" maxLength={1000} value={justificativa} onChange={e => setJustificativa(e.target.value)} /></div>
         <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" required checked={confirmar} onChange={e => setConfirmar(e.target.checked)} />Revisei os dados e autorizo o recebimento ambiental em homologação pela destinadora.</label>
       </fieldset>
-      <div><Label htmlFor="baixa-usuario">Usuário individual ZenWaste da destinadora</Label><Input id="baixa-usuario" autoComplete="username" required value={usuario} onChange={e => setUsuario(e.target.value)} disabled={busy} /></div>
-      <div><Label htmlFor="baixa-senha">Senha individual ZenWaste</Label><Input id="baixa-senha" type="password" autoComplete="current-password" required value={senha} onChange={e => setSenha(e.target.value)} disabled={busy} /></div>
+      <div><Label htmlFor="baixa-nome">Nome do responsável</Label><Input id="baixa-nome" autoComplete="name" required minLength={2} maxLength={150} value={nome} onChange={e => setNome(e.target.value)} disabled={busy || iniciada} /></div>
+      <div><Label htmlFor="baixa-matricula">RE / matrícula</Label><Input id="baixa-matricula" required maxLength={50} value={matricula} onChange={e => setMatricula(e.target.value)} disabled={busy || iniciada} /></div>
       <p className="text-xs text-muted-foreground">As credenciais SIGOR são configuradas separadamente no servidor.</p>
       <Button type="submit" disabled={busy || !confirmar}>{busy ? "Consultando resultado…" : iniciada ? "Consultar a mesma tentativa" : "Confirmar recebimento ambiental"}</Button>
     </form>}

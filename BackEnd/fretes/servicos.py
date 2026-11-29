@@ -26,7 +26,7 @@ from fretes.models import (
     DocumentoCTe, Frete, HistoricoFrete,
 )
 from fretes.permissoes import (
-    ErroAcessoFrete, ErroFreteNaoEncontrado, exigir_confirmacao_entrega, exigir_envio_cotacao, exigir_gestao_frete, exigir_transportadora,
+    ErroAcessoFrete, ErroFreteNaoEncontrado, exigir_confirmacao_entrega, exigir_envio_cotacao, exigir_gestao_frete, exigir_transportadora, oportunidade_publica_para,
 )
 
 
@@ -95,6 +95,7 @@ def _bloquear_frete(empresa, identificador):
         empresa.pk in (frete.empresa_vendedora_id, frete.empresa_compradora_id, frete.transportadora_id)
         or frete.cotacoes.filter(transportadora=empresa).exists()
         or frete.convites.filter(transportadora=empresa).exists()
+        or oportunidade_publica_para(empresa, frete)
     ):
         raise ErroFreteNaoEncontrado("Frete não encontrado para esta empresa.")
     return frete
@@ -190,8 +191,14 @@ def _registrar_cotacao(frete, autora, dados):
 
 def _convidar_transportadoras(frete, autora, dados):
     from pedidos.fluxo_frete import exigir_cotacao_aberta
-    exigir_cotacao_aberta(frete)
-    _exigir_situacao(frete, Frete.Situacao.EM_COTACAO)
+    t = getattr(frete, "contratacao_pedido", None)
+    if t and t.situacao == "aguardando_carga":
+        if (t.cotacoes_expiram_em <= timezone.now() or t.pedido.reserva_expira_em <= timezone.now()
+                or t.pedido.situacao != "awaiting_payment" or t.pedido.cancelamento_solicitado):
+            raise ErroConflito("A solicitação não está disponível para preparar convites.")
+    else:
+        exigir_cotacao_aberta(frete)
+        _exigir_situacao(frete, Frete.Situacao.EM_COTACAO)
     if frete.modalidade != Frete.Modalidade.COTAR:
         raise ErroConflito("Somente fretes na modalidade cotar aceitam convites.")
     transportadoras = [_empresa_elegivel(pk, PapelEmpresa.Codigo.TRANSPORTADORA) for pk in dados["transportadoras_ids"]]
@@ -211,8 +218,15 @@ def _enviar_cotacao(frete, autora, dados):
         raise ErroConflito("Este frete não está disponível para cotação.")
     if frete.cotacoes.filter(transportadora=autora).exists():
         raise ErroConflito("Esta transportadora já possui uma cotação para o frete.")
-    convite = frete.convites.get(transportadora=autora)
+    convite, _ = ConviteCotacaoFrete.objects.get_or_create(frete=frete, transportadora=autora,
+        defaults={"convidada_por": frete.empresa_compradora if getattr(frete, "contratacao_pedido", None) else frete.empresa_vendedora})
     cotacao = _salvar(CotacaoFrete(frete=frete, transportadora=autora, convite=convite, **dados))
+    if getattr(frete, "contratacao_pedido", None):
+        from fretes.negociacao import registrar_evento
+        cotacao.versao_negociacao = 1
+        cotacao.ofertada_por = autora
+        cotacao.save(update_fields=["versao_negociacao", "ofertada_por"])
+        registrar_evento(cotacao, autora)
     return {"cotacao_id": str(cotacao.pk), "transportadora_id": autora.pk}
 
 
@@ -345,8 +359,10 @@ COMANDOS = {
     "publicar-demanda": (contratos.SerializadorPublicacaoDemanda, _publicar_demanda),
 }
 
-from pedidos.fluxo_frete import EntradaCarga, preparar_carga
+from pedidos.fluxo_frete import EntradaCarga, preparar_carga, EntradaConfirmacaoCarga, confirmar_carga, EntradaRecusaCarga, recusar_carga
 COMANDOS["preparar-carga"] = (EntradaCarga, preparar_carga)
+COMANDOS["confirmar-carga"] = (EntradaConfirmacaoCarga, confirmar_carga)
+COMANDOS["recusar-carga"] = (EntradaRecusaCarga, recusar_carga)
 
 
 def _informar_entrega(frete, autora, dados):
@@ -359,6 +375,28 @@ def _informar_entrega(frete, autora, dados):
 
 
 COMANDOS["informar-entrega"] = (contratos.EntradaVaziaFrete, _informar_entrega)
+
+
+def _negociar(frete, autora, dados):
+    from fretes.negociacao import negociar
+    return negociar(frete, autora, dados)
+
+
+def _aceitar_contraproposta(frete, autora, dados):
+    from fretes.negociacao import negociar
+    return negociar(frete, autora, dados, aceitar=True)
+
+
+def _sugerir_valor(frete, autora, dados):
+    from fretes.negociacao import sugerir_valor
+    return sugerir_valor(frete, autora, dados)
+
+
+COMANDOS.update({
+    "negociar-cotacao": (contratos.SerializadorNegociacaoCotacao, _negociar),
+    "aceitar-contraproposta": (contratos.SerializadorAceiteContraproposta, _aceitar_contraproposta),
+    "sugerir-valor": (contratos.SerializadorSugestaoFrete, _sugerir_valor),
+})
 
 
 @transaction.atomic
@@ -381,13 +419,16 @@ def executar_comando_frete(empresa, identificador, acao, entrada, chave_idempote
     elif acao == "convidar-transportadoras" and contratacao:
         if autora.pk != frete.empresa_compradora_id:
             raise ErroAcessoFrete("Neste pedido, a compradora convida e escolhe as transportadoras.")
+    elif acao in ("negociar-cotacao", "aceitar-contraproposta", "sugerir-valor"):
+        if not contratacao or autora.pk == frete.empresa_vendedora_id:
+            raise ErroAcessoFrete("A negociação deste pedido pertence à compradora e à transportadora.")
     else:
         exigir_gestao_frete(autora, frete)
     if anterior:
         return obter_frete_empresa(autora, frete.pk)
     if contratacao and acao in ("classificar", "cotacoes", "aprovar-cotacao", "cancelar", "publicar-demanda"):
         raise ErroConflito("A contratação deste frete pertence ao fluxo de compra. Use as ações do pedido.")
-    if contratacao and acao not in ("convidar-transportadoras", "enviar-cotacao", "preparar-carga"):
+    if contratacao and acao not in ("convidar-transportadoras", "enviar-cotacao", "preparar-carga", "confirmar-carga", "recusar-carga", "negociar-cotacao", "aceitar-contraproposta", "sugerir-valor"):
         if contratacao.situacao != "contratado":
             raise ErroConflito("O transporte ainda não está contratado por pagamento confirmado.")
         if acao == "retirada":

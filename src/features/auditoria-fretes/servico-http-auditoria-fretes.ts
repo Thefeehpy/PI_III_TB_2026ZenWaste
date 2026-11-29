@@ -133,6 +133,17 @@ export function criarServicoHttpAuditoriaFretes(
   }
 
   return {
+    confirmarCarga(id: string, entrada: { origem?: string; peso_toneladas?: string; cubagem_m3?: string; quantidade_volumes?: number; condicoes_carga?: string } = {}) {
+      return executarComando(`${detalhe(id)}confirmar-carga/`, entrada);
+    },
+    recusarCarga(id: string, motivo: string) { return executarComando(`${detalhe(id)}recusar-carga/`, { motivo }); },
+    negociarCotacao(id: string, entrada: { cotacao_id: string; versao: number; valor: string; prazo_dias: number; observacao: string }) {
+      return executarComando(`${detalhe(id)}negociar-cotacao/`, entrada);
+    },
+    aceitarContraproposta(id: string, cotacao_id: string, versao: number) {
+      return executarComando(`${detalhe(id)}aceitar-contraproposta/`, { cotacao_id, versao });
+    },
+    sugerirValor(id: string, valor: string) { return executarComando(`${detalhe(id)}sugerir-valor/`, { valor }); },
     prepararCarga(id: string, entrada: { origem: string; peso_toneladas: string; cubagem_m3: string; quantidade_volumes: number; condicoes_carga: string }) {
       return executarComando(`${detalhe(id)}preparar-carga/`, entrada);
     },

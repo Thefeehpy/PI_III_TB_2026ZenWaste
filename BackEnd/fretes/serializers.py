@@ -19,6 +19,7 @@ class EntradaVaziaFrete(serializers.Serializer):
 
 
 class SerializadorConsultaFretes(serializers.Serializer):
+    secao = serializers.ChoiceField(choices=("aguardando_aprovacao", "acompanhamento"), required=False)
     pagina = serializers.IntegerField(min_value=1, default=1)
     tamanho_pagina = serializers.IntegerField(min_value=1, max_value=100, default=10)
     situacao = serializers.ChoiceField(choices=SITUACOES_AUDITORIA, required=False)
@@ -97,6 +98,20 @@ class SerializadorEnvioCotacao(serializers.Serializer):
     observacao = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
 
+class SerializadorNegociacaoCotacao(SerializadorEnvioCotacao):
+    cotacao_id = serializers.UUIDField()
+    versao = serializers.IntegerField(min_value=0)
+
+
+class SerializadorAceiteContraproposta(serializers.Serializer):
+    cotacao_id = serializers.UUIDField()
+    versao = serializers.IntegerField(min_value=0)
+
+
+class SerializadorSugestaoFrete(serializers.Serializer):
+    valor = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.01"))
+
+
 class SerializadorConsultaPortalTransportadora(serializers.Serializer):
     secao = serializers.ChoiceField(choices=("oportunidades", "cotacoes", "contratados", "historico"), default="oportunidades")
     pagina = serializers.IntegerField(min_value=1, default=1)
@@ -157,10 +172,16 @@ class SerializadorEmpresaFrete(serializers.Serializer):
 
 class SerializadorCotacaoFrete(serializers.ModelSerializer):
     transportadora = SerializadorEmpresaFrete()
+    negociacao = serializers.SerializerMethodField()
+
+    def get_negociacao(self, cotacao):
+        return [{"versao": e.versao, "tipo": e.tipo, "autora": SerializadorEmpresaFrete(e.autora).data,
+                 "valor": str(e.valor), "prazo_dias": e.prazo_dias, "observacao": e.observacao,
+                 "criado_em": e.criado_em.isoformat()} for e in cotacao.negociacao.select_related("autora").all()]
 
     class Meta:
         model = CotacaoFrete
-        fields = ("id", "transportadora", "valor", "prazo_dias", "observacao", "aprovada")
+        fields = ("id", "transportadora", "valor", "prazo_dias", "observacao", "aprovada", "versao_negociacao", "ofertada_por_id", "negociacao")
 
 
 class SerializadorConviteCotacao(serializers.ModelSerializer):
@@ -225,6 +246,8 @@ class SerializadorFrete(serializers.ModelSerializer):
         from mtr.pedido import status_mtr
         return {"situacao":t.situacao, "expira_em":t.cotacoes_expiram_em.isoformat(),
             "condicoes_carga":t.condicoes_carga, "contratante":frete.empresa_compradora.razao_social,
+            "valor_sugerido":str(t.valor_sugerido_frete) if t.valor_sugerido_frete is not None else None,
+            "cotacao_publica":t.cotacao_publica, "motivo_recusa_carga":t.motivo_recusa_carga,
             "entrega_informada":bool(t.entrega_informada_em), "mtr":status_mtr(frete) if _pode_ver_financeiro(self.context["empresa"], frete) else {"status":"privado", "number":None, "documentAvailable":False}}
     cliente = serializers.CharField(source="empresa_compradora.razao_social")
     empresa_vendedora = SerializadorEmpresaFrete()
@@ -303,7 +326,7 @@ class SerializadorDetalheFrete(SerializadorFrete):
         for evento in frete.historico.all():
             if not gestao_comercial and evento.acao == "convidar-transportadoras":
                 continue
-            if not gestao_comercial and evento.acao in ("cotacoes", "enviar-cotacao", "aprovar-cotacao"):
+            if not gestao_comercial and evento.acao in ("cotacoes", "enviar-cotacao", "aprovar-cotacao", "negociar-cotacao", "aceitar-contraproposta"):
                 if evento.detalhes.get("transportadora_id") != empresa.pk:
                     continue
             if not _pode_ver_financeiro(empresa, frete) and evento.acao in ("registrar-cte", "resolver-divergencia", "tratativas"):
@@ -386,7 +409,7 @@ class SerializadorFretePortalTransportadora(SerializadorFrete):
             from django.utils import timezone
             if t.situacao != "cotando" or t.cotacoes_expiram_em <= timezone.now() or t.pedido.situacao not in ("awaiting_payment", "failed"):
                 return False
-        return bool(frete.convite_proprio) and not frete.cotacoes_proprias and frete.modalidade == Frete.Modalidade.COTAR and frete.situacao == Frete.Situacao.EM_COTACAO
+        return (bool(frete.convite_proprio) or bool(getattr(frete, "publica_disponivel", False))) and not frete.cotacoes_proprias and frete.modalidade == Frete.Modalidade.COTAR and frete.situacao == Frete.Situacao.EM_COTACAO
 
     class Meta(SerializadorFrete.Meta):
         fields = SerializadorFrete.Meta.fields + ("cotacao_propria", "situacao_cotacao", "retirada_registrada", "pode_enviar_cotacao")

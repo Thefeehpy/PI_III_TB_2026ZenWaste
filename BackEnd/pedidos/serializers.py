@@ -2,6 +2,13 @@ from decimal import Decimal
 import re
 
 from rest_framework import serializers
+from pedidos.coleta import hoje_coleta
+
+
+def validar_data_coleta(valor):
+    if valor < hoje_coleta():
+        raise serializers.ValidationError("Escolha hoje ou uma data futura para a coleta.")
+    return valor
 
 
 class SerializadorCriacaoPedido(serializers.Serializer):
@@ -14,12 +21,24 @@ class SerializadorCriacaoPedido(serializers.Serializer):
     buyer = serializers.DictField()
     fulfillment = serializers.ChoiceField(choices=("pickup", "quote"), required=False)
     destination = serializers.CharField(max_length=255, required=False)
+    freightBudget = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    carrierIds = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1, max_length=50, required=False)
+    pickupDate = serializers.DateField(required=False, validators=[validar_data_coleta])
 
     def validate(self, dados):
+        if dados.get("fulfillment", "pickup") != "quote" and ("freightBudget" in dados or "carrierIds" in dados):
+            raise serializers.ValidationError("Valor sugerido e transportadoras se aplicam somente à cotação de frete.")
+        if "carrierIds" in dados:
+            if len(set(dados["carrierIds"])) != len(dados["carrierIds"]):
+                raise serializers.ValidationError({"carrierIds": "Selecione cada transportadora uma única vez."})
+            dados["carrierIds"] = sorted(dados["carrierIds"])
         if dados.get("fulfillment") == "quote" and not dados.get("destination", "").strip():
             raise serializers.ValidationError({"destination": "Informe o endereço completo de entrega."})
+        if dados.get("fulfillment", "pickup") == "pickup" and not dados.get("pickupDate"):
+            raise serializers.ValidationError({"pickupDate": "Informe o dia proposto para a coleta própria."})
+        if dados.get("fulfillment") == "quote" and dados.get("pickupDate"):
+            raise serializers.ValidationError({"pickupDate": "A data de coleta própria não se aplica à cotação de frete."})
         return dados
-
     def validate_buyer(self, valor):
         campos = ("name", "email", "document", "phone")
         if any(not isinstance(valor.get(campo), str) for campo in campos):
@@ -39,6 +58,22 @@ class SerializadorCriacaoPedido(serializers.Serializer):
         if len(compradora["phone"]) < 10 or len(compradora["phone"]) > 13:
             raise serializers.ValidationError({"phone": "Informe um telefone valido."})
         return compradora
+
+
+class SerializadorPropostaColeta(serializers.Serializer):
+    date = serializers.DateField(validators=[validar_data_coleta])
+    version = serializers.IntegerField(min_value=1)
+
+
+class SerializadorDecisaoColeta(serializers.Serializer):
+    approve = serializers.BooleanField()
+    version = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+    def validate(self, dados):
+        if not dados["approve"] and not dados.get("reason", "").strip():
+            raise serializers.ValidationError({"reason": "Informe o motivo para a compradora propor outro dia."})
+        return dados
 
 
 class SerializadorPagamentoCartao(serializers.Serializer):

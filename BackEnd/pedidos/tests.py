@@ -71,16 +71,28 @@ class TestesAPIPedidosPagamentos(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {gerar_token(empresa)}")
 
     def criar_pedido(self, *, chave="order-create-1", quantidade="2.500"):
-        return self.client.post(
+        resposta = self.client.post(
             "/api/orders/",
             {
                 "listingId": self.anuncio.pk,
                 "quantity": quantidade,
                 "buyer": self.dados_compradora,
+                "pickupDate": (timezone.localdate() + timedelta(days=2)).isoformat(),
             },
             format="json",
             HTTP_IDEMPOTENCY_KEY=chave,
         )
+        # Os testes de pagamento partem de uma coleta previamente aprovada.
+        # A negociação e seus bloqueios são cobertos em test_coleta.py.
+        if resposta.status_code == 201 and resposta.data.get("pickup", {}).get("status") == "pending":
+            vendedora = APIClient()
+            vendedora.credentials(HTTP_AUTHORIZATION=f"Bearer {gerar_token(self.vendedora)}")
+            decisao = vendedora.post(f'/api/orders/{resposta.data["id"]}/pickup/decision/',
+                                    {"approve": True, "version": resposta.data["pickup"]["version"]},
+                                    format="json", HTTP_IDEMPOTENCY_KEY="aprovar-" + chave)
+            self.assertEqual(decisao.status_code, 200, decisao.data)
+            resposta.data = decisao.data
+        return resposta
 
     def test_criacao_calcula_total_e_e_idempotente(self):
         primeiro = self.criar_pedido()

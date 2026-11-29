@@ -1,5 +1,5 @@
 from django.urls import path
-from pedidos.views import VisaoSelecaoFrete
+from pedidos.views import VisaoSelecaoFrete, VisaoSolicitacoesColeta, VisaoPropostaColeta, VisaoDecisaoColeta
 
 from pedidos.views import (
 	VisaoAPICancelamentoPedido,
@@ -13,6 +13,9 @@ from pedidos.views import (
 
 
 urlpatterns = [
+    path("orders/pickup-requests/", VisaoSolicitacoesColeta.as_view()),
+    path("orders/<uuid:pk>/pickup/propose/", VisaoPropostaColeta.as_view()),
+    path("orders/<uuid:pk>/pickup/decision/", VisaoDecisaoColeta.as_view()),
     path("orders/<uuid:pk>/shipping/select/", VisaoSelecaoFrete.as_view()),
 	path("orders/", VisaoAPIPedidos.as_view(), name="api-orders"),
 	path("orders/<uuid:pk>/", VisaoAPIDetalhePedido.as_view(), name="api-order-detail"),

@@ -23,7 +23,7 @@ import { ErroProtecaoFrete } from "./intencoes-frete";
 import { mensagemErroFrete } from "./validacoes";
 
 const consultaInicial: ConsultaFretes = { pagina: 1, tamanho_pagina: 10 };
-type Sessao = { empresaId: string | null; servico: ServicoHttpAuditoriaFretes };
+type Sessao = { empresaId: string | null; servico: ServicoHttpAuditoriaFretes; secaoInicial?: ConsultaFretes["secao"] };
 export type ResultadoOperacaoFrete = {
   estado: "nao_iniciada" | "em_andamento" | "confirmada" | "rejeitada" | "incerta" | "bloqueada";
   descricao: string; freteId: string | null;
@@ -50,7 +50,7 @@ type Estado = {
 function iniciarEstado(sessao: Sessao): Estado {
   return {
     sessao,
-    consulta: consultaInicial,
+    consulta: { ...consultaInicial, ...(sessao.secaoInicial ? { secao: sessao.secaoInicial } : {}) },
     paginaPedidos: 1,
     paginaDemandas: 1,
     fretes: null,
@@ -78,6 +78,7 @@ export function useConsultaAuditoriaApi(
   podeCadastrar: boolean,
   servicoFornecido?: ServicoHttpAuditoriaFretes,
   aoSessaoInvalida?: () => void,
+  secaoInicial?: ConsultaFretes["secao"],
 ) {
   const sessaoInvalida = useRef(aoSessaoInvalida);
   useLayoutEffect(() => { sessaoInvalida.current = aoSessaoInvalida; }, [aoSessaoInvalida]);
@@ -85,9 +86,10 @@ export function useConsultaAuditoriaApi(
   const sessao = useMemo(
     () => ({
       empresaId,
+      secaoInicial,
       servico: servicoFornecido ?? criarServicoHttpAuditoriaFretes(tokenSessao, empresaId ? { empresaId } : undefined),
     }),
-    [empresaId, servicoFornecido, tokenSessao],
+    [empresaId, servicoFornecido, tokenSessao, secaoInicial],
   );
   const servico = sessao.servico;
   const ativa = useRef<Sessao | null>(sessao);
@@ -322,6 +324,7 @@ export function useConsultaAuditoriaApi(
       aplicar((anterior) => ({
         ...anterior,
         consulta: { ...anterior.consulta, pagina: 1, ...campos },
+        ...(campos.secao && campos.secao !== anterior.consulta.secao ? { fretes: null, carregando: true } : {}),
       })),
     [aplicar],
   );

@@ -40,11 +40,17 @@ import {
 import type { BuyerDetails } from "@/types/payment";
 import type { Anuncio } from "@/types/anuncio";
 import { formatPhone } from "@/utils/input-masks";
+import { pagamentoIntegrado } from "@/lib/payment-mode";
+import { DeliveryChoice } from "@/components/payment/DeliveryChoice";
+import { useEnderecoEntrega } from "@/hooks/use-endereco-entrega";
+import { formatarEnderecoEntrega, hojeLocal } from "@/lib/endereco-entrega";
+import { PreferenciasFrete } from "@/components/payment/PreferenciasFrete";
+import { lerValorCentavos } from "@/features/transportadora/modelo";
 
 export default function Checkout() {
   const { itemId } = useParams();
   const { user, isAuthenticated, isLoading, sessionError, retrySession, logout, sessionVersion } = useAuth();
-  const integrado = import.meta.env.VITE_PAYMENT_MODE === "backend";
+  const integrado = pagamentoIntegrado();
   const { anuncios, carregando, erro, atualizarAnuncios } = useAnuncios();
   const item = anuncios.find((candidate) => candidate.id === itemId);
   if (integrado && isLoading) return <PaymentLoading />;
@@ -64,7 +70,7 @@ export default function Checkout() {
 
 function CheckoutForm({ item }: { item: Anuncio }) {
   const { user } = useAuth();
-  const integrado = import.meta.env.VITE_PAYMENT_MODE === "backend";
+  const integrado = pagamentoIntegrado();
   const { service } = usePayments();
   const navigate = useNavigate();
   const [quantity, setQuantity] = useState(String(item.quantity));
@@ -80,12 +86,16 @@ function CheckoutForm({ item }: { item: Anuncio }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState(false);
-  const [entrega, setEntrega] = useState<"pickup" | "quote">("pickup");
-  const [destino, setDestino] = useState("");
+  const [entrega, setEntrega] = useState<"pickup" | "quote" | null>(integrado ? null : "pickup");
+  const [pickupDate, setPickupDate] = useState("");
+  const [freightBudget, setFreightBudget] = useState("");
+  const consultaEndereco = useEnderecoEntrega(entrega === "quote");
+  const destino = formatarEnderecoEntrega(consultaEndereco.endereco);
   const locked = useRef(false);
   const montado = useRef(true);
   useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
   const requestKey = useRef(crypto.randomUUID());
+  useEffect(() => { setAccepted(false); requestKey.current = crypto.randomUUID(); }, [destino]);
   const amount = Number(quantity);
   const validQuantity =
     Number.isFinite(amount) &&
@@ -120,15 +130,24 @@ function CheckoutForm({ item }: { item: Anuncio }) {
       document.getElementById(`buyer-${first}`)?.focus();
       return;
     }
+    if (integrado && !entrega) {
+      setError("Escolha retirada no local ou cotação de frete para continuar.");
+      document.getElementById("delivery-pickup")?.focus();
+      return;
+    }
     if (!accepted) {
       setError(
-        "Confirme a revisão do pedido e a retirada no local para continuar.",
+        "Confirme a revisão do pedido e da forma de entrega para continuar.",
       );
       document.getElementById("accept-order")?.focus();
       return;
     }
     setError("");
-    if (entrega === "quote" && !destino.trim()) { setError("Informe o endereço completo de entrega."); return; }
+    if (entrega === "quote" && (!destino || consultaEndereco.estado === "buscando")) { setError("Informe o CEP, confira o endereço e preencha o número ou marque sem número."); document.getElementById(consultaEndereco.endereco.cep.length === 8 ? "shipping-number" : "shipping-cep")?.focus(); return; }
+    if (entrega === "quote" && destino.length > 255) { setError("O endereço completo deve ter até 255 caracteres. Abrevie rua ou complemento."); return; }
+    const budgetCents = lerValorCentavos(freightBudget);
+    if (entrega === "quote" && budgetCents === null) { setError("Informe um valor sugerido de frete maior que zero, com até duas casas decimais."); document.getElementById("freight-budget")?.focus(); return; }
+    if (integrado && entrega === "pickup" && (!pickupDate || pickupDate < hojeLocal())) { setError("Escolha hoje ou uma data futura para propor a coleta."); document.getElementById("pickup-date")?.focus(); return; }
     setBusy(true);
     locked.current = true;
     try {
@@ -142,9 +161,9 @@ function CheckoutForm({ item }: { item: Anuncio }) {
           phone: buyer.phone.replace(/\D/g, ""),
         },
         idempotencyKey: requestKey.current,
-        ...(integrado ? { fulfillment: entrega, destination: destino.trim() } : {}),
+        ...(integrado ? { fulfillment: entrega || "pickup", ...(entrega === "quote" ? { destination: destino, freightBudget: (budgetCents! / 100).toFixed(2) } : { pickupDate }) } : {}),
       });
-      if (montado.current) navigate(order.shipping ? `/orders/${order.id}` : `/checkout/payment/${order.id}`);
+      if (montado.current) navigate(order.shipping || order.pickup ? `/orders/${order.id}` : `/checkout/payment/${order.id}`);
     } catch (cause) {
       if (!montado.current) return;
       if (cause instanceof ErroApi) {
@@ -172,10 +191,10 @@ function CheckoutForm({ item }: { item: Anuncio }) {
     <CheckoutShell
       step={1}
       title="Uma boa escolha começa aqui."
-      description="Revise o material, informe seus dados e continue para o pagamento."
+      description="Confira o material e escolha a entrega."
     >
       <div className="mb-6">
-        <DemoNotice>{integrado ? "Esta compra será registrada para a empresa autenticada. Use somente dados de teste no ambiente de demonstração; nenhum pagamento é realizado nesta etapa." : undefined}</DemoNotice>
+        <DemoNotice>{integrado ? "Pagamentos de teste." : undefined}</DemoNotice>
       </div>
       <form
         onSubmit={submit}
@@ -183,6 +202,8 @@ function CheckoutForm({ item }: { item: Anuncio }) {
         className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start"
       >
         <fieldset disabled={busy} className="min-w-0 space-y-6">
+          {integrado && <DeliveryChoice value={entrega} location={item.location} consulta={consultaEndereco} mudouEndereco={() => { setAccepted(false); setError(""); requestKey.current = crypto.randomUUID(); }} pickupDate={pickupDate} onPickupDate={value => { setPickupDate(value); setAccepted(false); setError(""); requestKey.current = crypto.randomUUID(); }} onChange={value => { setEntrega(value); setAccepted(false); setError(""); requestKey.current = crypto.randomUUID(); }} />}
+          {integrado && entrega === "quote" && <PreferenciasFrete valor={freightBudget} alterarValor={valor => { setFreightBudget(valor); setAccepted(false); requestKey.current = crypto.randomUUID(); }} />}
           <PaymentPanel
             title="O material que você escolheu"
             description="Ajuste a quantidade de acordo com o que o seu negócio precisa."
@@ -382,14 +403,6 @@ function CheckoutForm({ item }: { item: Anuncio }) {
               ))}
             </div>
           </PaymentPanel>
-          {integrado && <PaymentPanel title="Entrega do material">
-            <fieldset className="space-y-4">
-              <legend className="sr-only">Modalidade de entrega</legend>
-              <label className="flex items-center gap-3"><input type="radio" name="delivery" checked={entrega === "pickup"} onChange={() => { setEntrega("pickup"); requestKey.current = crypto.randomUUID(); }} />Retirada no local</label>
-              <label className="flex items-center gap-3"><input type="radio" name="delivery" checked={entrega === "quote"} onChange={() => { setEntrega("quote"); requestKey.current = crypto.randomUUID(); }} />Cotar transporte antes de pagar</label>
-              {entrega === "quote" && <div className="space-y-2"><Label htmlFor="shipping-destination">Endereço completo de entrega</Label><Input id="shipping-destination" maxLength={255} value={destino} onChange={e => { setDestino(e.target.value); requestKey.current = crypto.randomUUID(); }} required /><p className="text-sm text-muted-foreground">A vendedora confirma a carga. Você convida transportadoras, compara as propostas e revisa o total antes do pagamento de teste.</p></div>}
-            </fieldset>
-          </PaymentPanel>}
           <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-5">
             <input
               id="accept-order"
@@ -400,11 +413,11 @@ function CheckoutForm({ item }: { item: Anuncio }) {
             />
             <span className="text-sm leading-relaxed">
               Revisei os dados e estou ciente de que a compra considera{" "}
-              {entrega === "quote" ? "cotação de frete antes do pagamento. O total será revisado após a escolha da proposta." : <><strong>retirada em {item.location}</strong>, com frete contratado separadamente, se necessário.</>}
+              {!entrega ? "a forma de entrega selecionada." : entrega === "quote" ? "cotação de frete antes do pagamento." : <><strong>retirada em {item.location}</strong>{integrado ? ", sujeita à aprovação da data." : ", com frete contratado separadamente."}</>}
             </span>
           </label>
         </fieldset>
-        <OrderSummary item={item} quantity={validQuantity ? amount : 0} shipping={entrega === "quote" ? { materialCents: calculateTotal(item.price, validQuantity ? amount : 0), freightCents: 0, quoted: false, destination: destino || "Informe o endereço de entrega" } : undefined}>
+        <OrderSummary item={item} quantity={validQuantity ? amount : 0} deliveryPending={integrado && !entrega} shipping={entrega === "quote" ? { materialCents: calculateTotal(item.price, validQuantity ? amount : 0), freightCents: 0, quoted: false, destination: destino || "Informe o endereço de entrega" } : undefined}>
           {error ? (
             <p
               role="alert"
@@ -418,7 +431,7 @@ function CheckoutForm({ item }: { item: Anuncio }) {
             disabled={busy || !validQuantity}
             className="h-12 w-full rounded-xl font-bold"
           >
-            {busy ? "Preparando pedido…" : entrega === "quote" ? "Solicitar cotação de frete" : "Ir para pagamento"}
+            {busy ? "Preparando pedido…" : !entrega ? "Escolher entrega para continuar" : entrega === "quote" ? "Lançar cotação" : integrado ? "Enviar data para aprovação" : "Ir para pagamento"}
             <ArrowRight />
           </Button>
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">

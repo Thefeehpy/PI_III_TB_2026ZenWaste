@@ -35,14 +35,15 @@ class Command(BaseCommand):
                 self.stdout.write('Intenção: '+str(pedido.despacho_id)+' | referência: '+pedido.escopo['referencia'])
                 self.stdout.write('Snapshot SHA-256: '+pedido.escopo['snapshot_sha256'])
                 self.stdout.write('Payload SHA-256: '+pedido.escopo['payload_sha256'])
-                self.stdout.write('Responsável individual: '+op.usuario.get_full_name())
-                from django.contrib.auth import authenticate
-                pessoa=authenticate(username=op.usuario.username,password=getpass('Senha individual ZenWaste (não SIGOR): '))
-                if pessoa is None or pessoa.pk!=op.usuario_id:raise CommandError('Identidade individual não confirmada.')
+                self.stdout.write('Responsável: '+op.nome_responsavel+(' | RE/matrícula: '+op.matricula if op.matricula else ''))
+                if op.usuario_id:
+                    from django.contrib.auth import authenticate
+                    pessoa=authenticate(username=op.usuario.username,password=getpass('Senha individual ZenWaste legada (não SIGOR): '))
+                    if pessoa is None or pessoa.pk!=op.usuario_id:raise CommandError('Identidade individual não confirmada.')
                 if getpass('Digite AUTORIZAR '+pedido.escopo['referencia']+' para confirmar pessoalmente: ')!='AUTORIZAR '+pedido.escopo['referencia']:
                     raise CommandError('Não autorizado; nenhum registro criado.')
                 agora=timezone.now();escopo={**pedido.escopo,'inicio':agora.isoformat(),'fim':(agora+timedelta(minutes=options['minutos'])).isoformat(),
-                    'aprovador':op.usuario.get_full_name(),'evidencia_aprovacao':options['evidencia_aprovacao']}
+                    'aprovador':op.nome_responsavel,'evidencia_aprovacao':options['evidencia_aprovacao']}
                 autoridade=AutoridadeHMACAPI10()
                 c=registrar_concessao(pedido,escopo,autoridade.assinar(escopo),autoridade)
             if options['preparar_liberacao']:

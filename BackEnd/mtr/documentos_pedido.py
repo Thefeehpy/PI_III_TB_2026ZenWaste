@@ -114,7 +114,7 @@ class RecebimentoPedidoMTR(VisaoMTR):
             raise s.ErroMTR("JUSTIFICATIVA_NECESSARIA", "Justifique a diferença da quantidade recebida.", 422)
         payload = [{"manNumero":numero, "dataRecebimento":int(v["dataRecebimento"].timestamp()*1000),
             "nomeMotorista":v["nomeMotorista"], "placaVeiculo":v["placaVeiculo"],
-            "nomeResponsavelRecebimento":op.usuario.get_full_name(), "observacoes":v["justificativa"],
+            "nomeResponsavelRecebimento":op.nome_responsavel, "observacoes":v["justificativa"],
             "listaManifestoResiduo":[{"resCodigoIbama":dados["resCodigoIbama"], "marQuantidade":float(dados["marQuantidade"]),
                 "marQuantidadeRecebida":float(v["quantidadeRecebida"]), "traCodigo":int(dados["traCodigo"]),
                 "uniCodigo":int(dados["uniCodigo"]), "marJustificativa":v["justificativa"]}]}]
@@ -127,7 +127,7 @@ class RecebimentoPedidoMTR(VisaoMTR):
             RascunhoMTR.objects.select_for_update().get(pk=r.pk)
             doc, _ = DocumentoHomologacaoMTR.objects.select_for_update().get_or_create(rascunho=r)
             if doc.recebimento_chave:
-                if doc.recebimento_chave != chave or doc.recebimento_resumo != resumo:
+                if doc.recebimento_chave != chave or doc.recebimento_resumo != resumo or doc.recebimento_operador_id != op.pk:
                     raise s.ErroMTR("TENTATIVA_EXISTENTE", "Consulte a baixa anterior; novo envio bloqueado.", 409)
                 return Response({"estado":doc.recebimento_estado})
             # Falta de configuração deve ser detectada antes de consumir a tentativa.
@@ -140,5 +140,5 @@ class RecebimentoPedidoMTR(VisaoMTR):
         with transaction.atomic():
             doc = DocumentoHomologacaoMTR.objects.select_for_update().get(pk=doc.pk)
             doc.recebimento_estado = estado; doc.save(update_fields=["recebimento_estado", "atualizado_em"])
-            EventoMTR.objects.create(rascunho=r, operador=op, acao="recebimento_homologacao", detalhes={"estado":estado})
+            s.evento(r,"recebimento_homologacao",op,estado=estado)
         return Response({"estado":estado})

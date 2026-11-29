@@ -58,8 +58,8 @@ describe("portal integrado da transportadora", () => {
     await abrir(); fireEvent.click(screen.getByRole("button", { name: "Enviar proposta" }));
     expect(screen.getByLabelText("Valor total do frete")).toHaveFocus(); expect(api.enviarCotacao).not.toHaveBeenCalled();
   });
-  it("mantém medidas e previsão ausentes sem inventar dados", () => {
-    const adaptado = adaptarFrete({ ...frete(), peso_toneladas: null, cubagem_m3: null, quantidade_volumes: null, previsao_entrega: null });
+  it("mantém medidas e previsão ausentes quando a unidade não permite calcular massa", () => {
+    const adaptado = adaptarFrete({ ...frete(), unidade: "un", peso_toneladas: null, cubagem_m3: null, quantidade_volumes: null, previsao_entrega: null });
     expect(adaptado.pesoKg).toBeNull(); expect(adaptado.entregaPrevista).toBeNull();
   });
 });

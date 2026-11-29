@@ -27,6 +27,9 @@ import {
   type CardDraft,
 } from "@/lib/payment";
 import { cn } from "@/lib/utils";
+import { pagamentoIntegrado } from "@/lib/payment-mode";
+import { hojeLocal } from "@/lib/endereco-entrega";
+import { useAnuncios } from "@/contexts/MarketplaceContext";
 import type { PaymentMethod, PaymentOrder } from "@/types/payment";
 
 const methods = [
@@ -59,7 +62,8 @@ export default function CheckoutPayment() {
     service,
     scope,
   } = usePaymentOrder(orderId);
-  const [method, setMethod] = useState<PaymentMethod>("credit");
+  const [method, setMethod] = useState<PaymentMethod>(pagamentoIntegrado() ? "pix" : "credit");
+  const { atualizarAnuncios } = useAnuncios();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const navigate = useNavigate();
@@ -79,6 +83,7 @@ export default function CheckoutPayment() {
   )
     return <Navigate to={`/orders/${order.id}`} replace />;
   if (order.shipping) return <Navigate to={`/orders/${order.id}`} replace />;
+  if (order.pickup && (order.pickup.status !== "approved" || order.pickup.date < hojeLocal())) return <Navigate to={`/orders/${order.id}`} replace />;
 
   const finish = (updated: PaymentOrder, destination: string) => {
     cache.setQueryData(["payment-order", scope, updated.id], updated);
@@ -140,6 +145,20 @@ export default function CheckoutPayment() {
     }
   };
 
+  const alterarEntrega = async () => {
+    if (locked.current || !window.confirm("Para escolher retirada ou cotação de frete novamente, este pedido sem pagamento será cancelado e a reserva será liberada. Deseja continuar?")) return;
+    locked.current = true; setBusy(true); setActionError("");
+    try {
+      const atualizado = await service.cancelOrder(order.id);
+      cache.setQueryData(["payment-order", scope, atualizado.id], atualizado);
+      void cache.invalidateQueries({ queryKey: ["payment-orders", scope] });
+      if (atualizado.status !== "canceled") throw new Error("Aguarde a confirmação do cancelamento na página do pedido antes de escolher outra entrega.");
+      await atualizarAnuncios();
+      navigate(`/checkout/${order.item.id}`);
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Não foi possível alterar a entrega."); }
+    finally { locked.current = false; setBusy(false); }
+  };
+
   return (
     <CheckoutShell
       step={2}
@@ -153,6 +172,11 @@ export default function CheckoutPayment() {
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-6">
+          <PaymentPanel title="Forma de entrega deste pedido" description="Confira a entrega antes de confirmar o pagamento.">
+            <p className="font-semibold">Retirada no local</p><p className="mt-2 text-sm text-muted-foreground">{order.item.location}. O valor deste pedido inclui somente o material; a coleta será combinada com a vendedora.</p>
+            {order.pickup && <p className="mt-3 text-sm font-medium text-primary">Dia aprovado pela vendedora: {order.pickup.date.split("-").reverse().join("/")}.</p>}
+            {pagamentoIntegrado() && <><p className="mt-3 text-sm">Prefere receber propostas de transportadoras? Você pode escolher cotação de frete antes de pagar.</p><Button type="button" variant="outline" className="mt-3 h-auto min-h-10 max-w-full whitespace-normal text-left" disabled={busy} onClick={() => void alterarEntrega()}>Alterar para retirada ou cotação de frete</Button><p className="mt-2 text-xs text-muted-foreground">A alteração cancela este pedido sem pagamento e libera a reserva antes de abrir uma nova revisão.</p></>}
+          </PaymentPanel>
           <PaymentPanel
             title="Como você prefere pagar?"
             description={`Pedido ${order.number} · Escolha uma das opções abaixo.`}

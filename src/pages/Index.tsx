@@ -21,6 +21,8 @@ import {
 import logo from "@/assets/logo-zenwaste.png";
 import heroBg from "@/assets/hero-bg.jpg";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { useAuth } from "@/contexts/AuthContext";
+import { rotaPainelEmpresa } from "@/lib/rotas-autenticacao";
 
 const mediaAssets = import.meta.glob("../assets/*", {
   eager: true,
@@ -101,6 +103,10 @@ const sectionTagClass =
 
 export default function Index() {
   const pageRef = useRef<HTMLDivElement>(null);
+  const { user, isAuthenticated, isLoading } = useAuth();
+  const destinoAcesso = isAuthenticated ? rotaPainelEmpresa(user) : "/login";
+  const rotuloAcesso = isLoading ? "Verificando sessão..." : isAuthenticated ? "Acessar meu painel" : "Entrar";
+  const destinoCadastro = isAuthenticated ? destinoAcesso : "/register";
 
   useEffect(() => {
     const page = pageRef.current;
@@ -189,7 +195,7 @@ export default function Index() {
               variant="outline"
               className="hidden h-11 rounded-full border-white/20 bg-white/[0.06] px-5 text-white hover:bg-white/10 hover:text-white sm:inline-flex"
             >
-              <Link to="/login">Entrar</Link>
+              <Link to={destinoAcesso}>{rotuloAcesso}</Link>
             </Button>
 
             <ThemeToggle />
@@ -233,14 +239,14 @@ export default function Index() {
                   asChild
                   className="h-12 rounded-full bg-white px-7 text-base font-semibold text-slate-950 shadow-[0_22px_60px_rgba(255,255,255,0.18)] hover:bg-white/[0.92]"
                 >
-                  <Link to="/register">
-                    Comece agora gratuitamente
+                  <Link to={destinoCadastro}>
+                    {isAuthenticated ? "Continuar no painel" : "Comece agora gratuitamente"}
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 </Button>
 
-                <Link to="/login" className="text-sm font-medium text-white/[0.68] transition-colors hover:text-white">
-                  Entrar
+                <Link to={destinoAcesso} className="text-sm font-medium text-white/[0.68] transition-colors hover:text-white">
+                  {rotuloAcesso}
                 </Link>
               </div>
             </div>
@@ -664,8 +670,8 @@ export default function Index() {
                     asChild
                     className="h-12 rounded-full bg-white px-7 text-base font-semibold text-slate-950 hover:bg-white/[0.92]"
                   >
-                    <Link to="/register">
-                      Criar conta gratuitamente
+                    <Link to={destinoCadastro}>
+                      {isAuthenticated ? "Continuar no painel" : "Criar conta gratuitamente"}
                       <ArrowRight className="h-4 w-4" />
                     </Link>
                   </Button>
@@ -676,7 +682,7 @@ export default function Index() {
                     asChild
                     className="h-12 rounded-full border-white/20 bg-white/[0.08] px-7 text-base text-white hover:bg-white/[0.12] hover:text-white"
                   >
-                    <Link to="/login">Entrar</Link>
+                    <Link to={destinoAcesso}>{rotuloAcesso}</Link>
                   </Button>
                 </div>
               </div>
@@ -760,8 +766,8 @@ export default function Index() {
                 {item.label}
               </a>
             ))}
-            <Link to="/login" className="transition-colors hover:text-foreground">
-              Entrar
+            <Link to={destinoAcesso} className="transition-colors hover:text-foreground">
+              {rotuloAcesso}
             </Link>
           </div>
         </div>

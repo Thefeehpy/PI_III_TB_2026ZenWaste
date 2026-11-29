@@ -56,17 +56,36 @@ class CodigoResiduoIBAMA(models.Model):
 
 
 class OperadorMTR(models.Model):
-    """Identidade individual local; não comprova habilitação SIGOR por si só."""
-    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    """Responsável declarado pela empresa ou operador individual legado."""
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT)
+    nome_declarado = models.CharField(max_length=150, blank=True, default="")
+    matricula = models.CharField(max_length=50, blank=True, default="")
     ativo = models.BooleanField(default=True)
     pode_revisar = models.BooleanField(default=False)
     pode_autorizar = models.BooleanField(default=False)
     verificado_homologacao = models.BooleanField(default=False)
     evidencia = models.CharField(max_length=500, blank=True)
 
+    @property
+    def nome_responsavel(self):
+        return self.usuario.get_full_name() if self.usuario_id else self.nome_declarado
+
+    @property
+    def identificacao_valida(self):
+        return bool(self.usuario.is_active and self.nome_responsavel.strip()) if self.usuario_id else bool(self.nome_declarado.strip() and self.matricula.strip())
+
+    def identidade(self):
+        return {"operador_id": self.pk, "usuario_id": self.usuario_id,
+                "nome": self.nome_responsavel, "matricula": self.matricula,
+                "tipo_identificacao": "USUARIO_INDIVIDUAL_LEGADO" if self.usuario_id else "DECLARACAO_EMPRESA"}
+
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['usuario', 'empresa'], name='mtr_operador_empresa_unico')]
+        constraints = [
+            models.UniqueConstraint(fields=['usuario', 'empresa'], name='mtr_operador_empresa_unico'),
+            models.UniqueConstraint(fields=['empresa', 'matricula', 'nome_declarado'], condition=models.Q(usuario__isnull=True), name='mtr_declaracao_empresa_unica'),
+            models.CheckConstraint(condition=(models.Q(usuario__isnull=False, nome_declarado='', matricula='') | (models.Q(usuario__isnull=True) & ~models.Q(nome_declarado='') & ~models.Q(matricula=''))), name='mtr_responsavel_identificado'),
+        ]
 
 
 class RascunhoMTR(models.Model):
@@ -78,6 +97,7 @@ class RascunhoMTR(models.Model):
     ambiente = models.CharField(max_length=20, default='MOCK', editable=False)
     dados = models.JSONField(default=dict)
     contexto = models.JSONField(default=dict)
+    excluido_em = models.DateTimeField(null=True, blank=True, editable=False)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
 

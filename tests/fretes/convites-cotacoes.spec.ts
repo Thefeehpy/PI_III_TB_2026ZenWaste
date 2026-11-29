@@ -37,7 +37,8 @@ test("convite pela vendedora, cotação pelo portal e aprovação com retorno e 
     await login(carrier, "transportadora");
     await expect(carrier.getByRole("heading", { name: "Nenhuma oportunidade encontrada" })).toBeVisible();
     await login(seller, "vendedora"); await seller.goto("/dashboard/freight-audit");
-    await seller.locator("article").filter({ hasText: material }).getByRole("button", { name: "Detalhes", exact: true }).click();
+    await seller.getByRole("tab", { name: "Em acompanhamento", exact: true }).click();
+    await seller.locator("article").filter({ hasText: material }).getByRole("button", { name: "Ver detalhes", exact: true }).click();
     await detalhes(seller).getByRole("tab", { name: "Cotações", exact: true }).click();
     const convites = detalhes(seller).getByRole("region", { name: "Convites de cotação" });
     for (const papel of ["transportadora", "concorrente"]) {

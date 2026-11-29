@@ -45,6 +45,7 @@ const filtrosApi: Partial<Record<SituacaoFrete, SituacaoAuditoriaFrete>> = {
 
 export function usePainelAuditoriaIntegrada(
   servico?: ServicoHttpAuditoriaFretes,
+  organizarPorEtapas = false,
 ) {
   const { user: empresa, retrySession } = useAuth();
   const podeCadastrar = empresa?.roles.includes("vendedora") ?? false;
@@ -53,6 +54,7 @@ export function usePainelAuditoriaIntegrada(
     podeCadastrar,
     servico,
     retrySession,
+    organizarPorEtapas ? (podeCadastrar && !new URLSearchParams(window.location.search).get("frete") ? "aguardando_aprovacao" : "acompanhamento") : undefined,
   );
   const processos = useMemo(
     () => dados.fretes?.resultados.map(apresentarFreteApi) ?? [],

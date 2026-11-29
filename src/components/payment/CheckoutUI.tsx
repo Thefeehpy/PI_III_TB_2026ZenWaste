@@ -23,15 +23,16 @@ import {
 import { cn } from "@/lib/utils";
 import type { MaterialNegociado } from "@/types/anuncio";
 import type { OrderStatus } from "@/types/payment";
+import { pagamentoIntegrado } from "@/lib/payment-mode";
 
 export function DemoNotice({ children }: { children?: ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
       <FlaskConical className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <p>
-        <strong>Ambiente de demonstração.</strong>{" "}
+        <strong>{pagamentoIntegrado() ? "Ambiente de homologação." : "Ambiente de demonstração."}</strong>{" "}
         {children ??
-          "Nenhuma cobrança será realizada. Use apenas dados de teste para experimentar a compra."}
+          (pagamentoIntegrado() ? "Pagamentos de teste. Os pedidos e as reservas de estoque são registrados neste ambiente." : "Nenhuma cobrança será realizada. Use apenas dados de teste para experimentar a compra.")}
       </p>
     </div>
   );
@@ -175,12 +176,14 @@ export function OrderSummary({
   quantity,
   totalCents = calculateTotal(item.price, quantity),
   shipping,
+  deliveryPending = false,
   children,
 }: {
   item: MaterialNegociado;
   quantity: number;
   totalCents?: number;
   shipping?: { materialCents: number; freightCents: number; quoted: boolean; destination: string };
+  deliveryPending?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -229,14 +232,14 @@ export function OrderSummary({
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Entrega</dt>
-              <dd className="text-right">{shipping ? shipping.quoted ? formatMoney(shipping.freightCents) : "Frete a cotar" : "Retirada no local"}</dd>
+              <dd className="text-right">{deliveryPending ? "Selecione retirada ou frete" : shipping ? shipping.quoted ? formatMoney(shipping.freightCents) : "Frete a cotar" : "Retirada no local"}</dd>
             </div>
           </dl>
           <div className="flex items-end justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold">Total a pagar</p>
+              <p className="text-sm font-semibold">{deliveryPending || (shipping && !shipping.quoted) ? "Subtotal do material" : "Total a pagar"}</p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {shipping ? shipping.quoted ? "Material + frete selecionado" : "Material; frete ainda não incluído" : "Frete não incluso"}
+                {deliveryPending ? "Entrega ainda não escolhida" : shipping ? shipping.quoted ? "Material + frete selecionado" : "Material; frete ainda não incluído" : "Frete não incluso"}
               </p>
             </div>
             <p
@@ -249,13 +252,13 @@ export function OrderSummary({
           {children}
           <div className="flex gap-2 rounded-xl bg-muted/60 p-3 text-xs leading-relaxed text-muted-foreground">
             <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
+            {deliveryPending ? <p>Escolha retirada no local ou cotação de frete antes de continuar.</p> : <p>
               {shipping ? "Entrega em " : "Retirada em "}
               <strong className="font-medium text-foreground">
-                {shipping?.destination ?? item.location}
+                {shipping?.destination ?? (item.location || "endereço a confirmar com a vendedora")}
               </strong>
               {shipping ? ". Transporte sujeito à contratação e à emissão do MTR." : ". A logística será combinada com o vendedor após a compra."}
-            </p>
+            </p>}
           </div>
         </div>
       </div>

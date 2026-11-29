@@ -36,6 +36,16 @@ class PreparacaoMTR(ContratoMTR):
     confirmar_mock=serializers.BooleanField()
 
 
+class DeclaracaoResponsavelMTR(ContratoMTR):
+    nome=serializers.CharField(max_length=150,trim_whitespace=True)
+    matricula=serializers.RegexField(r'^[\w./-]+$',max_length=50,trim_whitespace=True)
+
+    def validate_nome(self,value):
+        if any(ord(c)<32 for c in value) or len(value)<2:
+            raise serializers.ValidationError('Informe o nome do responsável.')
+        return ' '.join(value.split())
+
+
 class SessaoOperadorMTR(ContratoMTR):
     usuario=serializers.CharField(max_length=150,trim_whitespace=True)
     senha=serializers.CharField(max_length=1024,trim_whitespace=False,write_only=True)
@@ -43,6 +53,17 @@ class SessaoOperadorMTR(ContratoMTR):
 
 class ComandoVazioMTR(ContratoMTR):
     pass
+
+
+class ExclusaoRascunhoMTR(ContratoMTR):
+    versao = serializers.IntegerField(min_value=1)
+
+
+class ConsultaPainelMTR(serializers.Serializer):
+    secao = serializers.ChoiceField(choices=["cargas", "rascunhos", "historico"], default="cargas")
+    pagina = serializers.IntegerField(min_value=1, default=1)
+    tamanho_pagina = serializers.IntegerField(min_value=1, max_value=50, default=10)
+    busca = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
 
 class AlteracaoOperacionalMTR(ContratoMTR):

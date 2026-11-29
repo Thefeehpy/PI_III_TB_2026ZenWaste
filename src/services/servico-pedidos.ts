@@ -8,12 +8,22 @@ export const servicoPedidos = {
       method: "POST",
       headers: { "Idempotency-Key": entrada.idempotencyKey },
       body: JSON.stringify({ listingId: entrada.listing.id, quantity: entrada.quantity, buyer: entrada.buyer,
-        ...(entrada.fulfillment ? { fulfillment: entrada.fulfillment, destination: entrada.destination } : {}) }),
+        ...(entrada.fulfillment ? { fulfillment: entrada.fulfillment, ...(entrada.fulfillment === "quote" ? { destination: entrada.destination, freightBudget: entrada.freightBudget, carrierIds: entrada.carrierIds } : { pickupDate: entrada.pickupDate }) } : {}) }),
     });
   },
 
   obter(id: string) {
     return requisitar<PaymentOrder>(`/orders/${encodeURIComponent(id)}/`);
+  },
+  async listarColetasVendedora() {
+    const resposta = await requisitar<{ items: PaymentOrder[] }>("/orders/pickup-requests/");
+    return resposta.items;
+  },
+  proporColeta(id: string, date: string, version: number, chave: string) {
+    return requisitar<PaymentOrder>(`/orders/${encodeURIComponent(id)}/pickup/propose/`, { method: "POST", headers: { "Idempotency-Key": chave }, body: JSON.stringify({ date, version }) });
+  },
+  decidirColeta(id: string, approve: boolean, reason: string, version: number, chave: string) {
+    return requisitar<PaymentOrder>(`/orders/${encodeURIComponent(id)}/pickup/decision/`, { method: "POST", headers: { "Idempotency-Key": chave }, body: JSON.stringify({ approve, reason, version }) });
   },
 
   async listar() {

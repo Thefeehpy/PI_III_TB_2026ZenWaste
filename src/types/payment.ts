@@ -28,12 +28,16 @@ export interface PaymentOrder {
   totalCents: number;
   buyer: BuyerDetails;
   fulfillment: "pickup" | "quote";
+  pickup?: { date: string; status: "pending" | "approved" | "rejected"; version: number; rejectionReason: string; respondedAt: string | null };
   reservationExpiresAt?: string;
   shipping?: {
     freightId: string; status: "aguardando_carga" | "cotando" | "aguardando_pagamento" | "contratado" | "cancelado";
     materialCents: number; freightCents: number; origin: string; destination: string; loadConditions: string;
     expiresAt: string; selectedQuoteId: string | null; payoutStatus: string;
-    quotes: { id: string; carrier: string; amountCents: number; days: number; conditions: string }[];
+    suggestedFreightCents?: number | null;
+    publicQuote?: boolean;
+    loadRejectionReason?: string;
+    quotes: { id: string; carrier: string; amountCents: number; days: number; conditions: string; version?: number; awaitingCarrier?: boolean }[];
     pickupAt: string | null; carrierDeliveredAt: string | null; received: boolean;
     mtr: { draftId?: string; status: string; number: string | null; documentAvailable: boolean; receiptStatus?: string };
   };
@@ -47,6 +51,9 @@ export interface PaymentOrder {
 export interface CreateOrderInput {
   fulfillment?: "pickup" | "quote";
   destination?: string;
+  pickupDate?: string;
+  freightBudget?: string;
+  carrierIds?: number[];
   listing: Anuncio;
   quantity: number;
   buyer: BuyerDetails;

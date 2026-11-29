@@ -255,6 +255,8 @@ class CotacaoFrete(models.Model):
     observacao = models.CharField(max_length=1000, blank=True, default="", db_column="observacao")
     aprovada = models.BooleanField(default=False, db_column="aprovada")
     criada_em = models.DateTimeField(auto_now_add=True, db_column="criada_em")
+    versao_negociacao = models.PositiveIntegerField(default=0)
+    ofertada_por = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT, null=True, blank=True, related_name="ofertas_frete")
 
     class Meta:
         ordering = ["criada_em", "id"]
@@ -268,6 +270,24 @@ class CotacaoFrete(models.Model):
         super().clean()
         if self.convite_id and (self.convite.frete_id != self.frete_id or self.convite.transportadora_id != self.transportadora_id):
             raise ValidationError({"convite": "A cotação deve corresponder ao frete e à transportadora convidados."})
+
+
+class EventoNegociacaoFrete(RegistroImutavel):
+    cotacao = models.ForeignKey(CotacaoFrete, on_delete=models.PROTECT, related_name="negociacao")
+    autora = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT)
+    versao = models.PositiveIntegerField()
+    tipo = models.CharField(max_length=16, choices=[("oferta", "Oferta"), ("aceite", "Aceite")])
+    valor = models.DecimalField(max_digits=12, decimal_places=2)
+    prazo_dias = models.PositiveIntegerField()
+    observacao = models.CharField(max_length=500, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["versao"]
+        constraints = [
+            models.UniqueConstraint(fields=["cotacao", "versao"], name="negociacao_versao_unica"),
+            models.CheckConstraint(condition=Q(valor__gt=0, prazo_dias__gte=1, versao__gte=1), name="negociacao_valores_positivos"),
+        ]
 
 
 class DocumentoCTe(RegistroImutavel):

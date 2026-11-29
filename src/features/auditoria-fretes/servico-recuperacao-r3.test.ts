@@ -107,7 +107,8 @@ function consultasSinteticas() {
 }
 it.each(["UUID","digest","Web Locks","HTTP inseguro"])("R3-C1: tela ativa sem %s renderiza, consulta e explica bloqueio de comando",async caso=>{
   retirarCapacidade(caso);consultasSinteticas();render(createElement(AuditoriaIntegrada));
-  fireEvent.click(await screen.findByRole("button",{name:"Detalhes"}));
+  fireEvent.mouseDown(screen.getByRole("tab",{name:"Em acompanhamento"}),{button:0,ctrlKey:false});
+  fireEvent.click(await screen.findByRole("button",{name:"Ver detalhes"}));
   const tab=await screen.findByRole("tab",{name:"Histórico"});fireEvent.mouseDown(tab,{button:0,ctrlKey:false});fireEvent.click(tab);
   fireEvent.click(await screen.findByRole("button",{name:"Registrar tratativa interna"}));
   fireEvent.change(screen.getByLabelText("Observação da tratativa *"),{target:{value:"Nota fictícia C1"}});

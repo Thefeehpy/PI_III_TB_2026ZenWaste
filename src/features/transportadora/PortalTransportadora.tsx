@@ -84,6 +84,7 @@ export function PortalTransportadora() {
   }
 
   const propsDetalhes = {
+    atualizarNegociacao: () => { void dados.query.refetch(); },
     frete: selecionado, secao,
     cotacao: cotacoes.find(cotacao => cotacao.freteId === selecionado?.id),
     rascunho: (selecionado && rascunhos[selecionado.id]) || RASCUNHO_VAZIO,

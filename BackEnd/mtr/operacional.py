@@ -156,7 +156,7 @@ def revisar(empresa,id,entrada,op):
         caps[operacao]=str(c.pk)
     r.estado='APROVADO';r.versao+=1;r.save()
     a.revisar_ambiental(empresa,id,{'versao':r.versao,'vinculos':ids,'catalogos':caps,'confirmacoes':entrada['confirmacoes']},op)
-    s.evento(r,'revisao_individual_aprovada',op,versao=r.versao,simulado=sim)
+    s.evento(r,'revisao_responsavel_aprovada',op,versao=r.versao,simulado=sim)
     return detalhe(r),201
 
 
@@ -182,7 +182,9 @@ def detalhe(r):
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
         'versao':r.versao,'estado':r.estado,'dados':r.dados,'contexto':r.contexto,'criado_em':r.criado_em.isoformat(),
         'procedencia':procedencia(r),'revisao':{'id':str(rev.pk),'resumo':rev.resumo,
-        'responsavel':rev.snapshot['responsavel']['nome']} if rev else None,
+        'responsavel':rev.snapshot['responsavel']['nome'],
+        'responsavel_matricula':rev.snapshot['responsavel'].get('matricula',''),
+        'tipo_identificacao':rev.snapshot['responsavel'].get('tipo_identificacao','USUARIO_INDIVIDUAL_LEGADO')} if rev else None,
         'despacho':dto,'emissao_real_habilitada':bool(dto and dto['emissao_real_habilitada']),
         'documento':{'disponivel':bool(documento and documento.pdf),'motivo':'PDF de homologação recuperado da CETESB.' if documento and documento.pdf else 'Documento oficial ainda não recuperado por operação autorizada.'},
         'eventos':[{'id':str(e.pk),'acao':e.acao,'criado_em':e.criado_em.isoformat(),'detalhes':e.detalhes} for e in r.eventos.order_by('criado_em','id')]}
@@ -210,6 +212,8 @@ def solicitar_emissao(empresa,id,op):
         'responsavel_usuario_id':d.revisao.snapshot['responsavel']['usuario_id'],'executor':executor,
         'ambiente':'https://mtrr-hom.cetesb.sp.gov.br/apiws/rest','metodo':'POST','rota':'/salvarManifestoLote',
         'max_tentativas':1,'inicio':None,'fim':None,'aprovador':None,'evidencia_aprovacao':None}
+    if not op.usuario_id:
+        scope.update(responsavel_operador_id=op.pk,responsavel_matricula=op.matricula,responsavel_nome=op.nome_responsavel)
     registro,_=SolicitacaoEmissaoSIGOR.objects.get_or_create(despacho=d,defaults={'operador':op,'escopo':scope,'resumo':s.hash_dados(scope)})
     return {'id':str(registro.pk),'escopo':registro.escopo,'estado':'AGUARDANDO_AUTORIZACAO_ESPECIFICA',
             'concedida':False,'emissao_real_habilitada':False},201

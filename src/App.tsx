@@ -28,6 +28,7 @@ import ClientDeliverySignature from "./pages/ClientDeliverySignature";
 import NotFound from "./pages/NotFound";
 import PaginaMTR from "./features/mtr/PaginaMTR";
 import { PaymentLoading } from "@/components/payment/CheckoutUI";
+import { pagamentoIntegrado } from "@/lib/payment-mode";
 
 const Checkout = lazy(() => import("./pages/Checkout"));
 const CheckoutPayment = lazy(() => import("./pages/CheckoutPayment"));
@@ -39,7 +40,7 @@ const RelatorioESG = lazy(() => import("./pages/RelatorioESG"));
 const queryClient = new QueryClient();
 
 function PaymentRoutes() {
-  return import.meta.env.VITE_PAYMENT_MODE === "backend" ? (
+  return pagamentoIntegrado() ? (
     <ProtectedRoute />
   ) : (
     <Outlet />

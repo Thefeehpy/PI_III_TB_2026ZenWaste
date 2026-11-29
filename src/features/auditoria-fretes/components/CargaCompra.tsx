@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,26 +9,41 @@ import { BaixaAmbiental } from "@/features/mtr/BaixaAmbiental";
 import type { FreteDetalheDTO } from "../tipos-api";
 import type { ServicoHttpAuditoriaFretes } from "../servico-http-auditoria-fretes";
 
-type Carga = Parameters<ServicoHttpAuditoriaFretes["prepararCarga"]>[1];
-export function CargaCompra({ frete, busy, salvar }: { frete: FreteDetalheDTO; busy: boolean; salvar: (carga: Carga) => void }) {
-  const [carga, setCarga] = useState({ origem: frete.origem, peso_toneladas: "", cubagem_m3: "", quantidade_volumes: "", condicoes_carga: "" });
+type Carga = Parameters<ServicoHttpAuditoriaFretes["confirmarCarga"]>[1];
+export function CargaCompra({ frete, busy, salvar, recusar }: {
+  frete: FreteDetalheDTO; busy: boolean; salvar: (carga: Carga) => void; recusar: (motivo: string) => void;
+}) {
+  const [origem, setOrigem] = useState("");
+  const [peso, setPeso] = useState("");
+  const [recusando, setRecusando] = useState(false);
+  const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState("");
   const t = frete.contratacao_compra;
   if (!t) return null;
-  const submit = (e: FormEvent) => { e.preventDefault(); salvar({ ...carga, quantidade_volumes: Number(carga.quantidade_volumes) }); };
-  return <section className="space-y-4 rounded-2xl border border-primary/20 bg-primary/5 p-5">
-    <h3 className="font-semibold">Contratação do transporte pela compradora</h3>
-    <p className="text-sm font-medium">Etapa: {({ aguardando_carga: "aguardando confirmação da carga", cotando: "recebendo propostas", aguardando_pagamento: "proposta escolhida, aguardando pagamento", contratado: "contratado em homologação", cancelado: "solicitação encerrada" } as Record<string, string>)[t.situacao] || "consulte o acompanhamento"}.</p>
-    <p className="text-sm">{t.contratante} convida transportadoras e escolhe a proposta. A contratação depende do pagamento de homologação. Repasse financeiro em aberto.</p>
-    {frete.permissoes.gerenciar && t.situacao === "aguardando_carga" && <form onSubmit={submit}><fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-      <legend className="mb-3 text-sm">Confirme os dados da carga para liberar os convites.</legend>
-      {([ ["origem", "Endereço completo de coleta", "text"], ["peso_toneladas", "Peso (toneladas)", "number"], ["cubagem_m3", "Cubagem (m³)", "number"], ["quantidade_volumes", "Quantidade de volumes", "number"] ] as const).map(([campo, rotulo, tipo]) => <div key={campo}><Label htmlFor={`carga-${campo}`}>{rotulo}</Label><Input id={`carga-${campo}`} type={tipo} required maxLength={255} min={campo === "quantidade_volumes" ? "1" : "0.001"} step={campo === "quantidade_volumes" ? "1" : "0.001"} value={carga[campo]} onChange={e => setCarga(v => ({ ...v, [campo]: e.target.value }))} /></div>)}
-      <div className="sm:col-span-2"><Label htmlFor="carga-condicoes">Condições e restrições de carregamento</Label><Textarea id="carga-condicoes" required maxLength={1000} value={carga.condicoes_carga} onChange={e => setCarga(v => ({ ...v, condicoes_carga: e.target.value }))} /></div>
-      <Button type="submit">Confirmar carga para cotação</Button>
-    </fieldset></form>}
-    {t.condicoes_carga && <p className="text-sm">Condições: {t.condicoes_carga}</p>}
-    {t.mtr.draftId && frete.permissoes.gerenciar && <Button asChild variant="outline"><Link to={`/dashboard/mtr?rascunho=${t.mtr.draftId}`}>Revisar MTR deste pedido</Link></Button>}
-    {t.mtr.documentAvailable && <Button variant="outline" onClick={() => void baixarDocumentoMTR(frete.id).catch(e => setErro(e.message))}>Baixar MTR de homologação</Button>}
+  const faltaOrigem = !frete.origem.trim() || frete.origem === "A confirmar pela vendedora";
+  const faltaPeso = !(Number(frete.peso_toneladas) > 0) && !["kg", "t"].includes(frete.unidade.trim().toLowerCase());
+  const aguardando = t.situacao === "aguardando_carga" && new Date(t.expira_em).getTime() > Date.now();
+  return <section aria-label="Confirmação da carga" className="space-y-4 rounded-2xl border border-primary/20 bg-primary/5 p-5">
+    <h3 className="font-semibold">{aguardando ? "Confirmar disponibilidade da carga" : "Acompanhamento do transporte"}</h3>
+    <p className="text-sm">{frete.material} · {frete.quantidade} {frete.unidade}</p>
+    {aguardando && <p className="text-sm text-muted-foreground">Compradora: {frete.cliente}</p>}
+    {aguardando && <p className="text-sm text-muted-foreground">{frete.origem} → {frete.destino}</p>}
+    {frete.permissoes.gerenciar && aguardando && <>
+      {!recusando ? <form onSubmit={e => { e.preventDefault(); salvar({ ...(faltaOrigem ? { origem } : {}), ...(faltaPeso ? { peso_toneladas: peso } : {}) }); }}>
+        <fieldset disabled={busy} className="space-y-3">
+          {faltaOrigem && <div><Label htmlFor="carga-origem">Endereço de coleta</Label><Input id="carga-origem" required maxLength={255} value={origem} onChange={e => setOrigem(e.target.value)} /></div>}
+          {faltaPeso && <div><Label htmlFor="carga-peso">Peso total (toneladas)</Label><Input id="carga-peso" type="number" min="0.001" step="0.001" required value={peso} onChange={e => setPeso(e.target.value)} /></div>}
+          <div className="flex flex-wrap gap-2"><Button type="submit">{busy ? "Confirmando…" : "Confirmar carga"}</Button><Button type="button" variant="outline" onClick={() => setRecusando(true)}>Recusar</Button></div>
+        </fieldset>
+      </form> : <form onSubmit={e => { e.preventDefault(); if (motivo.trim()) recusar(motivo.trim()); }}><fieldset disabled={busy} className="space-y-3">
+        <Label htmlFor="recusa-carga">Motivo da recusa</Label><Textarea id="recusa-carga" required maxLength={500} value={motivo} onChange={e => setMotivo(e.target.value)} />
+        <div className="flex flex-wrap gap-2"><Button type="submit" variant="destructive">Confirmar recusa</Button><Button type="button" variant="outline" onClick={() => setRecusando(false)}>Voltar</Button></div>
+      </fieldset></form>}
+    </>}
+    {!aguardando && <p className="text-sm text-muted-foreground">{({ aguardando_carga: "Prazo da reserva encerrado.", cotando: "Recebendo propostas das transportadoras.", aguardando_pagamento: "Aguardando pagamento da compradora.", contratado: "Transporte contratado.", cancelado: "Solicitação encerrada." } as Record<string, string>)[t.situacao]}</p>}
+    {t.motivo_recusa_carga && <p className="text-sm">Recusa: {t.motivo_recusa_carga}</p>}
+    {t.mtr.draftId && frete.permissoes.gerenciar && <Button asChild variant="outline"><Link to={`/dashboard/mtr?rascunho=${t.mtr.draftId}`}>Revisar MTR</Link></Button>}
+    {t.mtr.documentAvailable && <Button variant="outline" onClick={() => void baixarDocumentoMTR(frete.id).catch(e => setErro(e.message))}>Baixar MTR</Button>}
     {erro && <p role="alert">{erro}</p>}
     <BaixaAmbiental frete={frete} />
   </section>;

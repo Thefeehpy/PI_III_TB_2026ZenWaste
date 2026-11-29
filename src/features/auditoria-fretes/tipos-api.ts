@@ -19,6 +19,7 @@ export interface PermissoesFreteDTO {
   gerenciar: boolean;
   confirmar_entrega: boolean;
   registrar_retirada: boolean;
+  contratar?: boolean;
 }
 
 export interface PaginacaoFretesDTO {
@@ -38,7 +39,7 @@ export interface IndicadoresFretesDTO {
 }
 
 export interface FreteDTO {
-  contratacao_compra?: { situacao: string; expira_em: string; condicoes_carga: string; contratante: string; entrega_informada: boolean; mtr: { draftId?: string; documentAvailable: boolean; status: string; number: string | null; receiptStatus?: string; quantity?: string; unit?: string } } | null;
+  contratacao_compra?: { situacao: string; expira_em: string; condicoes_carga: string; contratante: string; valor_sugerido?: string | null; cotacao_publica?: boolean; motivo_recusa_carga?: string; entrega_informada: boolean; mtr: { draftId?: string; documentAvailable: boolean; status: string; number: string | null; receiptStatus?: string; quantity?: string; unit?: string } } | null;
   id: string;
   pedido_id: string | null;
   numero_pedido: string;
@@ -74,6 +75,9 @@ export interface CotacaoFreteDTO {
   prazo_dias: number;
   observacao: string;
   aprovada: boolean;
+  versao_negociacao?: number;
+  ofertada_por_id?: number | null;
+  negociacao?: { versao: number; tipo: "oferta" | "aceite"; autora: EmpresaFreteDTO; valor: string; prazo_dias: number; observacao: string; criado_em: string }[];
 }
 
 export interface DocumentoFreteDTO {
@@ -209,6 +213,7 @@ export interface ListaPedidosFreteDTO {
 }
 
 export interface ConsultaFretes {
+  secao?: "aguardando_aprovacao" | "acompanhamento";
   pagina?: number;
   tamanho_pagina?: number;
   situacao?: SituacaoAuditoriaFrete;

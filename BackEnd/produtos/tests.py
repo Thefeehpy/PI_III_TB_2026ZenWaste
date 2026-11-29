@@ -171,8 +171,9 @@ class TestesIsolamentoEmpresasEstoque(TestCase):
         self.assertEqual(quantidade_comprometida(self.produto_a.pk), Decimal("0"))
 
     def test_edicao_e_cancelamento_afetam_somente_reserva_selecionada(self):
-        primeira = criar_reserva_produto(self.produto_a, {"quantity": Decimal("5"), "unitPrice": Decimal("0")})
-        segunda = criar_reserva_produto(self.produto_a, {"quantity": Decimal("8"), "unitPrice": Decimal("0")})
+        contato = {"buyerName": "Contato de teste", "buyerPhone": "11999990003"}
+        primeira = criar_reserva_produto(self.produto_a, {"quantity": Decimal("5"), "unitPrice": Decimal("0"), **contato})
+        segunda = criar_reserva_produto(self.produto_a, {"quantity": Decimal("8"), "unitPrice": Decimal("0"), **contato})
         self.autenticar_como(self.empresa_a)
         url = f"/api/inventory/reservations/{segunda.pk}/"
         resposta = self.client.patch(url, {"quantity": "12", "deadline": "2027-12-01"}, format="json")
@@ -192,7 +193,7 @@ class TestesIsolamentoEmpresasEstoque(TestCase):
         self.assertEqual(Reserva.objects.filter(pk=primeira.pk, situacao="pronta").count(), 1)
 
     def test_edicao_respeita_empresa_e_rejeita_compromisso(self):
-        reserva = criar_reserva_produto(self.produto_a, {"quantity": Decimal("3"), "unitPrice": Decimal("0")})
+        reserva = criar_reserva_produto(self.produto_a, {"quantity": Decimal("3"), "unitPrice": Decimal("0"), "buyerName": "Contato de teste", "buyerPhone": "11999990003"})
         url = f"/api/inventory/reservations/{reserva.pk}/"
         self.autenticar_como(self.empresa_b)
         self.assertEqual(self.client.patch(url, {"quantity": "4"}, format="json").status_code, 404)

@@ -23,11 +23,12 @@ it("não aceita uma aprovação ou liberação implícita na projeção",()=>{
 });
 
 it("exibe proposta do servidor e bloqueia criação enquanto CNPJ/representação estão pendentes",async()=>{
-  vi.spyOn(operacionalMTR,"listar").mockResolvedValue([]);
+  vi.spyOn(operacionalMTR,"painel").mockResolvedValue({ resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } });
   vi.spyOn(operacionalMTR,"catalogos").mockResolvedValue({residuos:[]} as never);
   vi.spyOn(operacionalMTR,"preparacao").mockResolvedValue(lerPreparacaoControlada(candidato));
   const criar=vi.spyOn(operacionalMTR,"criarCandidato");
   render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
+  fireEvent.click(screen.getByText("Ferramentas de homologação e testes"));
   fireEvent.click(screen.getByRole("button",{name:"Revisar cenário proposto"}));
   expect(await screen.findByText(/Confirmar o CNPJ completo de 14 dígitos/)).toBeInTheDocument();
   expect(screen.getByRole("button",{name:"Criar rascunho candidato"})).toBeDisabled();

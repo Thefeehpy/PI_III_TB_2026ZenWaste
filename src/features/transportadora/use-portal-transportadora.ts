@@ -11,9 +11,14 @@ export function adaptarFrete(frete: FretePortalDTO, empresaId?: string): FreteTr
   return {
     id: frete.id, numero: frete.numero_pedido, solicitante: frete.contratacao_compra?.contratante ?? frete.empresa_vendedora.razao_social,
     compraComFrete: Boolean(frete.contratacao_compra), entregaInformada: frete.contratacao_compra?.entrega_informada,
+    cotacaoDetalhada: frete.cotacao_propria,
+    valorSugeridoCentavos: frete.contratacao_compra?.valor_sugerido == null ? null : Math.round(Number(frete.contratacao_compra.valor_sugerido) * 100),
+    negociacaoAberta: frete.contratacao_compra?.situacao === "cotando" && frete.situacao === "em_cotacao",
     mtrDisponivel: frete.contratacao_compra?.mtr.documentAvailable, condicoesCarga: frete.contratacao_compra?.condicoes_carga,
     origem: frete.origem, destino: frete.destino, material: frete.material,
-    pesoKg: frete.peso_toneladas === null ? null : Number(frete.peso_toneladas) * 1000,
+    pesoKg: frete.peso_toneladas === null
+      ? frete.unidade.trim().toLowerCase() === "kg" ? Number(frete.quantidade) : frete.unidade.trim().toLowerCase() === "t" ? Number(frete.quantidade) * 1000 : null
+      : Number(frete.peso_toneladas) * 1000,
     cubagemM3: frete.cubagem_m3 === null ? null : Number(frete.cubagem_m3), volumes: frete.quantidade_volumes,
     entregaPrevista: frete.previsao_entrega, situacaoCotacao: frete.situacao_cotacao,
     podeEnviar: frete.pode_enviar_cotacao,

@@ -72,9 +72,12 @@ def executar():
                 pass
             preparacao = Preparacao()
             preparacao.setUp()
-            novo_fluxo = not sys.argv[1:] or "compra-frete.spec.ts" in sys.argv[1:]
+            coleta_propria = "coleta-propria.spec.ts" in sys.argv[1:]
+            novo_fluxo = not sys.argv[1:] or "compra-frete.spec.ts" in sys.argv[1:] or coleta_propria
             if novo_fluxo:
                 os.environ["ZENWASTE_E2E_PREVIEW"] = "1"
+                preparacao.anuncio.localizacao = "Rua Origem, 200 - São Paulo/SP"
+                preparacao.anuncio.save(update_fields=["localizacao"])
                 preparacao.compradora.cnpj = "11222333000181"
                 preparacao.compradora.save(update_fields=["cnpj"])
                 os.environ["ZENWASTE_E2E_ANUNCIO"] = str(preparacao.anuncio.pk)
@@ -102,8 +105,13 @@ def executar():
             else:
                 raise RuntimeError("O servidor de teste não iniciou no prazo.")
             comando = ["cmd", "/d", "/c", "npx", "playwright", "test", "--config=playwright.fretes.config.ts"] if os.name == "nt" else ["npx", "playwright", "test", "--config=playwright.fretes.config.ts"]
+            if coleta_propria:
+                comando[-1] = "--config=playwright.coleta.config.ts"
             comando.extend(sys.argv[1:])
             resultado = subprocess.run(comando, cwd=raiz, timeout=1200 if novo_fluxo else 600).returncode
+            if resultado:
+                print("A prova no navegador falhou; consulte as evidências locais:", pasta)
+                return resultado
             from django.db.models import Count
             from fretes.models import Frete, DocumentoCTe, DivergenciaFrete, ConfirmacaoEntrega, DemandaTransporte, HistoricoFrete
             from produtos.models import MovimentacaoEstoque
@@ -113,7 +121,11 @@ def executar():
                 assert preparacao.anuncio.nr_qtd == estado_comercial[3] - 2
                 assert MovimentacaoEstoque.objects.count() == 1
                 from mtr.models import RascunhoMTR
-                assert RascunhoMTR.objects.filter(ambiente="HOMOLOGACAO",frete__isnull=False).count() == 1
+                assert RascunhoMTR.objects.filter(ambiente="HOMOLOGACAO",frete__isnull=False).count() == (0 if coleta_propria else 1)
+                if coleta_propria:
+                    from pedidos.models import EventoAgendamentoColeta
+                    assert not Frete.objects.exists()
+                    assert EventoAgendamentoColeta.objects.count() == 4
             else:
                 assert estado_comercial == (preparacao.produto.quantidade, preparacao.pedido.situacao, preparacao.reserva.situacao, preparacao.anuncio.nr_qtd)
                 assert not MovimentacaoEstoque.objects.exists()

@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from app.excecoes import ErroRegraNegocio
 from autenticacao.servicos import VisaoAPIZenWaste, exigir_empresa
 from empresas.models import Empresa, PapelEmpresa
-from fretes.consultas import listar_fretes_empresa, listar_fretes_portal_transportadora, listar_pedidos_disponiveis, obter_frete_empresa, secoes_portal_transportadora
+from fretes.consultas import listar_fretes_empresa, listar_fretes_portal_transportadora, listar_pedidos_disponiveis, obter_frete_empresa, secoes_portal_transportadora, separar_secao_auditoria
 from fretes.models import DemandaTransporte, Frete
 from fretes.permissoes import exigir_transportadora
 from fretes.serializers import (
@@ -77,9 +77,10 @@ class VisaoListaFretes(VisaoFretes):
     def get(self, requisicao):
         permitidos = listar_fretes_empresa(self.empresa)
         dados = self.consulta()
+        permitidos = separar_secao_auditoria(permitidos, self.empresa, dados.get("secao"))
         resposta = _pagina(_filtrar(permitidos, dados), dados, SerializadorFrete, contexto={"empresa": self.empresa})
-        # Os indicadores abrangem os processos permitidos, independentemente da
-        # página e dos filtros escolhidos. Nenhuma página é reconstruída em memória.
+        # Indicadores da seção permitida, independentemente da página e dos
+        # filtros adicionais. Nenhuma página é reconstruída em memória.
         resposta["indicadores"] = permitidos.aggregate(**{
             nome: Count("pk", filter=Q(situacao__in=situacoes), distinct=True)
             for nome, situacoes in {

@@ -3,11 +3,14 @@ from mtr import views as v
 from mtr.documentos_pedido import DocumentoPedidoMTR, RecebimentoPedidoMTR
 
 urlpatterns=[
+    path('painel/',v.PainelMTR.as_view()),
+    path('rascunhos/<uuid:id>/excluir/',v.ExclusaoRascunhoMTR.as_view()),
     path('fretes/<uuid:frete_id>/documento/',DocumentoPedidoMTR.as_view()),
     path('fretes/<uuid:frete_id>/recebimento/',RecebimentoPedidoMTR.as_view()),
     path('sigor/',include('mtr.sigor.urls')),
     path('contexto/',v.ContextoMTR.as_view()), path('operacoes/',v.OperacoesMTR.as_view()),
     path('fretes/<uuid:id>/preenchimento/',v.PreenchimentoMTR.as_view()), path('catalogos/',v.CatalogosMTR.as_view()),
+    path('responsaveis/',v.ResponsavelMTR.as_view()),
     path('sessoes-operador/',v.SessaoMTR.as_view()), path('rascunhos/',v.ListaRascunhosMTR.as_view()),
     path('rascunhos/<uuid:id>/',v.DetalheRascunhoMTR.as_view()), path('rascunhos/<uuid:id>/validacao/',v.ValidacaoMTR.as_view()),
     path('rascunhos/<uuid:id>/revisoes/',v.RevisaoMTR.as_view()), path('rascunhos/<uuid:id>/intencoes/',v.PreparacaoMTR.as_view()),

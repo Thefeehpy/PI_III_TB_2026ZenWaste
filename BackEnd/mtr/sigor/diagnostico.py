@@ -88,11 +88,13 @@ def diagnosticar_cenario(empresa, rascunho_id, operador=None, *, revisao_id=None
         'RevisaoAmbientalSIGOR.snapshot.confirmacoes', 'Participantes, classificacao, quantidade, tratamento/destinador, condicionais e ambiente.')
 
     op = OperadorMTR.objects.select_related('usuario').filter(pk=getattr(operador, 'pk', None), empresa=empresa).first()
-    pessoa_ok = bool(op and op.ativo and op.pode_revisar and op.pode_autorizar and op.usuario.is_active and op.usuario.get_full_name().strip())
+    pessoa_ok = bool(op and op.ativo and op.pode_revisar and op.pode_autorizar and op.identificacao_valida)
     if pessoa_ok:
-        pessoa_ok = op.usuario.get_session_auth_hash() == operador.usuario.get_session_auth_hash()
-    interno('Responsavel individual', 'OPERADOR_AUTORIZADO', pessoa_ok, 'OperadorMTR + usuario Django ativo',
-        'Login empresarial nao substitui pessoa identificada e autorizada; diagnostico nao concede permissoes.')
+        pessoa_ok = op.identidade() == operador.identidade()
+        if pessoa_ok and op.usuario_id:
+            pessoa_ok = op.usuario.get_session_auth_hash() == operador.usuario.get_session_auth_hash()
+    interno('Responsavel', 'OPERADOR_AUTORIZADO', pessoa_ok, 'OperadorMTR vinculado a empresa',
+        'Nome e matricula declarados pela empresa ou operador legado; diagnostico nao concede habilitacao governamental.')
 
     selecionados = s.get('vinculos') if isinstance(s.get('vinculos'), dict) else {}
     vinculos = {}

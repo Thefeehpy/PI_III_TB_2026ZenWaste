@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { AuditoriaIntegrada } from "@/features/auditoria-fretes/AuditoriaIntegrada";
 import { criarServicoHttpAuditoriaFretes } from "@/features/auditoria-fretes/servico-http-auditoria-fretes";
@@ -21,6 +21,8 @@ it.each([null, 0, 3])("AuditoriaIntegrada real renderiza demanda com contagem %s
     peso_toneladas: null, cubagem_m3: null, valor_sugerido: propostas === null ? null : "0.00", janela_coleta: "Manhã", tipo_veiculo: "Fictício", observacoes: "", publicado_em: "2026-11-14T12:00:00Z", propostas,
   }], paginacao });
   render(<AuditoriaIntegrada servico={servico} />);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Em acompanhamento" }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByText("Demandas internas de transporte"));
   const texto = propostas === null ? /Não informado ou restrito.*Contagem não informada ou restrita/ : new RegExp(`0,00.*${propostas} cotação`);
   expect(await screen.findByText(texto)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Cadastrar frete" })).toBeEnabled();

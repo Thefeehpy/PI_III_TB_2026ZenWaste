@@ -1,5 +1,6 @@
 import { requisitar } from "@/services/cliente-http";
 import { servicoMTR, type DadosAmbientais } from "./servico";
+import { consultarPainelMTR, lerExclusaoMTR, type ItemPainelMTR } from "./painel-api";
 
 export interface ContextoOperacional {
   dados_simulados: boolean; descricoes: Record<string, string>; fonte_catalogo: string;
@@ -29,8 +30,8 @@ export interface ManifestoOperacional {
   id: string; tipo: "HOMOLOGACAO_INDEPENDENTE" | "HOMOLOGACAO_PEDIDO"; ambiente: "HOMOLOGACAO"; frete_id: string | null;
   empresa: { id: number; cnpj: string; razao_social: string }; versao: number; estado: string;
   dados: DadosAmbientais; contexto: ContextoOperacional; criado_em: string;
-  revisao: { id: string; resumo: string; responsavel: string } | null; despacho: DespachoOperacional | null;
-  eventos: { id: string; acao: string; criado_em: string }[];
+  revisao: { id: string; resumo: string; responsavel: string; responsavel_matricula?: string; tipo_identificacao?: string } | null; despacho: DespachoOperacional | null;
+  eventos: { id: string; acao: string; criado_em: string; detalhes?: { responsavel?: { nome: string; matricula?: string } } }[];
   documento: { disponivel: boolean; motivo: string }; emissao_real_habilitada: boolean;
 }
 const contrato = () => new Error("Resposta MTR incompatível. Consulte o comando original antes de criar outra intenção.");
@@ -68,6 +69,11 @@ function enviar(path: string, method: "POST" | "PATCH", body: unknown, key: stri
   return requisitar<unknown>(base + path, { method, headers: { "Idempotency-Key": key, ...(token ? { "X-MTR-Actor-Token": token } : {}) }, body: JSON.stringify(body) });
 }
 export const operacionalMTR = {
+  painel: consultarPainelMTR,
+  excluir(r: Pick<ItemPainelMTR, "rascunho_id" | "versao">, key: string) {
+    if (!r.rascunho_id || !Number.isSafeInteger(r.versao) || r.versao < 1) throw contrato();
+    return enviar(`/rascunhos/${r.rascunho_id}/excluir/`, "POST", { versao: r.versao }, key).then(v => lerExclusaoMTR(v, r.rascunho_id));
+  },
   async preparacao() {
     const v=objeto(await requisitar<unknown>(base+"/sigor/contratos/"));
     return lerPreparacaoControlada(v.preparacao_controlada);
@@ -108,6 +114,7 @@ export const operacionalMTR = {
   },
   recibo: servicoMTR.recibo,
   sessao: servicoMTR.sessao,
+  declararResponsavel: servicoMTR.declararResponsavel,
   catalogos: servicoMTR.catalogos,
 };
 export function rotuloProcessamento(r: ManifestoOperacional): string {

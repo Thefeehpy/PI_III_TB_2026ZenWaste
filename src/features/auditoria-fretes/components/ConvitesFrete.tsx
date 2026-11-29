@@ -11,11 +11,13 @@ export function ConvitesFrete({ frete, podeConvidar, executando, consultar, envi
   const [selecionadas, selecionar] = useState<EmpresaFreteDTO[]>([]);
   const [aviso, avisar] = useState("");
   const convites = frete.convites ?? [];
+  const aguardandoCarga = frete.contratacao_compra?.situacao === "aguardando_carga";
   return <section aria-label="Convites de cotação" className="space-y-4 rounded-2xl border border-primary/20 bg-primary/5 p-4">
     <h3 className="font-semibold">Convites para transportadoras</h3>
     <p className="text-sm text-muted-foreground">As empresas convidadas recebem a oportunidade no portal da transportadora. A contratação depende da sua aprovação da cotação.</p>
+    {aguardandoCarga && <p className="rounded-xl bg-muted/60 p-3 text-sm">Prepare os convites agora. As oportunidades serão liberadas automaticamente para as selecionadas quando a vendedora confirmar a carga.</p>}
     {convites.length ? <ul className="space-y-2 text-sm">{convites.map(c => <li key={c.id}>
-      <strong>{c.transportadora.razao_social}</strong> · {frete.cotacoes.some(q => q.transportadora.id === c.transportadora.id) ? "Cotação recebida" : "Convite enviado"}
+      <strong>{c.transportadora.razao_social}</strong> · {frete.cotacoes.some(q => q.transportadora.id === c.transportadora.id) ? "Cotação recebida" : aguardandoCarga ? "Convite preparado · aguardando carga" : "Oportunidade disponível"}
     </li>)}</ul> : <p className="text-sm">Nenhuma transportadora convidada.</p>}
     {podeConvidar && <fieldset disabled={executando} className="space-y-3">
       <SeletorEmpresaFrete rotulo="Transportadora para convidar" placeholder="Pesquise e selecione uma transportadora" obrigatorio={false} valor="" consultar={consultar}
@@ -31,7 +33,7 @@ export function ConvitesFrete({ frete, podeConvidar, executando, consultar, envi
       </li>)}</ul>}
       <Button type="button" disabled={executando || !selecionadas.length} onClick={async () => {
         avisar("");
-        if (await enviar(selecionadas.map(c => c.id))) { selecionar([]); avisar("Convites confirmados. As oportunidades estão disponíveis no portal das transportadoras."); }
+        if (await enviar(selecionadas.map(c => c.id))) { selecionar([]); avisar(aguardandoCarga ? "Convites preparados. A liberação será automática após a confirmação da carga." : "Convites confirmados. As oportunidades estão disponíveis no portal das transportadoras."); }
       }}>{executando ? "Enviando…" : "Enviar convites"}</Button>
     </fieldset>}
     {aviso && <p role="status" className="text-sm">{aviso}</p>}
