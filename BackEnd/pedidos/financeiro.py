@@ -433,6 +433,9 @@ _ESTADOS_EM_ABERTO = frozenset({
     SituacaoFinanceira.SESSAO_CRIADA, SituacaoFinanceira.PROCESSANDO,
     SituacaoFinanceira.PENDENTE, SituacaoFinanceira.INDETERMINADO,
 })
+_PENDENCIAS_QUE_EXIGEM_RESOLUCAO = frozenset({
+    SituacaoConciliacao.DIVERGENCIA, SituacaoConciliacao.CONFLITO,
+})
 _TRANSICOES = {
     SituacaoFinanceira.SESSAO_CRIADA: frozenset({
         SituacaoFinanceira.PROCESSANDO, SituacaoFinanceira.PENDENTE, *_ESTADOS_ENCERRADOS,
@@ -446,6 +449,17 @@ _TRANSICOES = {
         SituacaoFinanceira.PENDENTE, *_ESTADOS_ENCERRADOS,
     }),
 }
+
+
+def _preservar_pendencia(
+    estado: EstadoFinanceiro, proposta: SituacaoConciliacao,
+) -> SituacaoConciliacao:
+    """Observacoes nao resolvem divergencias; um novo conflito pode agrava-las."""
+    if SituacaoConciliacao.CONFLITO in (estado.conciliacao, proposta):
+        return SituacaoConciliacao.CONFLITO
+    if estado.conciliacao is SituacaoConciliacao.DIVERGENCIA:
+        return SituacaoConciliacao.DIVERGENCIA
+    return proposta
 
 
 def _decisao_comercial(
@@ -498,7 +512,7 @@ def conciliar_pagamento(
         )
         or observacao.recurso.tipo in {TipoRecursoFinanceiro.REFUND, TipoRecursoFinanceiro.CHARGEBACK}
     ):
-        situacao = SituacaoConciliacao.DIVERGENCIA
+        situacao = _preservar_pendencia(estado, SituacaoConciliacao.DIVERGENCIA)
         return ResultadoConciliacao(
             replace(estado, conciliacao=situacao), situacao, observacao, preservar_reserva=True,
         )
@@ -510,19 +524,27 @@ def conciliar_pagamento(
         )
         if estado.confirmacao:
             if estado.confirmacao == fato:
-                return ResultadoConciliacao(estado, estado.conciliacao, observacao, replay=True)
+                return ResultadoConciliacao(
+                    estado, estado.conciliacao, observacao, replay=True,
+                    preservar_reserva=estado.conciliacao in _PENDENCIAS_QUE_EXIGEM_RESOLUCAO,
+                )
             situacao = SituacaoConciliacao.CONFLITO
-            return ResultadoConciliacao(replace(estado, conciliacao=situacao), situacao, observacao)
+            return ResultadoConciliacao(
+                replace(estado, conciliacao=situacao), situacao, observacao,
+                preservar_reserva=estado.conciliacao in _PENDENCIAS_QUE_EXIGEM_RESOLUCAO,
+            )
 
         situacao = _decisao_comercial(comercial, fato.confirmado_em, agora)
         if situacao is SituacaoConciliacao.REGULAR and fato.confirmado_em >= contexto.expira_em:
             situacao = SituacaoConciliacao.CHECKOUT_EXPIRADO
+        situacao = _preservar_pendencia(estado, situacao)
         novo_estado = replace(
             estado, situacao=SituacaoFinanceira.CONFIRMADO, confirmacao=fato,
             conciliacao=situacao, situacao_original=observacao.situacao_original,
         )
         return ResultadoConciliacao(
             novo_estado, situacao, observacao,
+            preservar_reserva=situacao in _PENDENCIAS_QUE_EXIGEM_RESOLUCAO,
             aplicar_cumprimento_material=(
                 situacao is SituacaoConciliacao.REGULAR
                 and obrigacao.finalidade is FinalidadeFinanceira.MATERIAL
@@ -532,7 +554,7 @@ def conciliar_pagamento(
     if not isinstance(observacao.situacao, SituacaoFinanceira) or (
         observacao.situacao is SituacaoFinanceira.INDETERMINADO
     ):
-        situacao = SituacaoConciliacao.INDETERMINADO
+        situacao = _preservar_pendencia(estado, SituacaoConciliacao.INDETERMINADO)
         if estado.confirmacao or estado.situacao in _ESTADOS_ENCERRADOS:
             return ResultadoConciliacao(
                 replace(estado, conciliacao=situacao), situacao, observacao,
@@ -556,11 +578,11 @@ def conciliar_pagamento(
 
     novo_estado = replace(
         estado, situacao=observacao.situacao, situacao_original=observacao.situacao_original,
-        conciliacao=SituacaoConciliacao.REGULAR,
+        conciliacao=_preservar_pendencia(estado, SituacaoConciliacao.REGULAR),
     )
     return ResultadoConciliacao(
         novo_estado, novo_estado.conciliacao, observacao,
-        preservar_reserva=novo_estado.situacao in _ESTADOS_EM_ABERTO,
+        preservar_reserva=novo_estado.conciliacao_pendente or novo_estado.situacao in _ESTADOS_EM_ABERTO,
     )
 
 
@@ -574,7 +596,10 @@ def conciliar_fato_posterior(
         for anterior in estado.fatos_posteriores:
             if anterior.recurso == fato.recurso:
                 if anterior == fato:
-                    return ResultadoConciliacao(estado, estado.conciliacao, fato, replay=True)
+                    return ResultadoConciliacao(
+                        estado, estado.conciliacao, fato, replay=True,
+                        preservar_reserva=estado.conciliacao in _PENDENCIAS_QUE_EXIGEM_RESOLUCAO,
+                    )
                 situacao = SituacaoConciliacao.CONFLITO
                 break
         else:
@@ -584,9 +609,16 @@ def conciliar_fato_posterior(
             )
             if acumulado + fato.valor_centavos <= confirmacao.valor_centavos:
                 novo_estado = replace(estado, fatos_posteriores=(*estado.fatos_posteriores, fato))
-                return ResultadoConciliacao(novo_estado, novo_estado.conciliacao, fato)
+                return ResultadoConciliacao(
+                    novo_estado, novo_estado.conciliacao, fato,
+                    preservar_reserva=novo_estado.conciliacao in _PENDENCIAS_QUE_EXIGEM_RESOLUCAO,
+                )
             situacao = SituacaoConciliacao.DIVERGENCIA
-    return ResultadoConciliacao(replace(estado, conciliacao=situacao), situacao, fato)
+    situacao = _preservar_pendencia(estado, situacao)
+    return ResultadoConciliacao(
+        replace(estado, conciliacao=situacao), situacao, fato,
+        preservar_reserva=situacao in _PENDENCIAS_QUE_EXIGEM_RESOLUCAO,
+    )
 
 
 class CheckoutHospedado(Protocol):

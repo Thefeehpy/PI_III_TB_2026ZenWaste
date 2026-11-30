@@ -1,8 +1,10 @@
 """Testes puros: executar com python -m unittest pedidos.test_financeiro."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
+from threading import Barrier
 from unittest import TestCase
 
 from pedidos.checkout_mock import CheckoutMock, obter_checkout_hospedado
@@ -432,3 +434,233 @@ class TestesCheckoutMock(TestCase):
         excesso = conciliar_fato_posterior(estado, excedente)
         self.assertEqual(excesso.situacao, SituacaoConciliacao.DIVERGENCIA)
         self.assertEqual(excesso.estado.fatos_posteriores, estado.fatos_posteriores)
+
+
+class RevisaoSequencias(TestCase):
+    def setUp(self):
+        self.contexto = contexto_material()
+        self.comercial = ContextoComercial(
+            self.contexto.obrigacao.pedido_id, SituacaoPedido.PENDENTE,
+            SituacaoReserva.ATIVA, PRAZO, True,
+        )
+        self.mock = CheckoutMock(relogio=lambda: AGORA)
+        self.mock.criar_sessao(self.contexto)
+
+    def divergir(self):
+        observacao = replace(observacao_confirmada(self.contexto), valor_centavos=1)
+        resultado = self.mock.simular_observacao(self.contexto, observacao, self.comercial)
+        self.assertEqual(resultado.situacao, SituacaoConciliacao.DIVERGENCIA)
+        self.assertTrue(resultado.estado.conciliacao_pendente)
+
+    def test_divergencia_pendente_nao_deve_ser_apagada_por_status_pendente(self):
+        self.divergir()
+        resultado = self.mock.simular_resultado(self.contexto, SituacaoFinanceira.PENDENTE, self.comercial)
+        self.assertTrue(resultado.estado.conciliacao_pendente,
+                        "DIVERGENCIA foi substituida por REGULAR sem resolucao explicita")
+
+    def test_divergencia_pendente_nao_deve_ser_apagada_por_rejeicao(self):
+        self.divergir()
+        resultado = self.mock.simular_resultado(self.contexto, SituacaoFinanceira.REJEITADO, self.comercial)
+        self.assertTrue(resultado.estado.conciliacao_pendente,
+                        "REJEITADO apagou DIVERGENCIA e retornou preservar_reserva=False")
+
+    def test_confirmacao_deve_preservar_fato_sem_autorizar_cumprimento_com_divergencia_nao_resolvida(self):
+        self.divergir()
+        resultado = self.mock.simular_observacao(self.contexto, observacao_confirmada(self.contexto), self.comercial)
+        self.assertIsNotNone(resultado.estado.confirmacao)
+        self.assertFalse(resultado.aplicar_cumprimento_material,
+                         "Confirmacao posterior zerou a divergencia e autorizou cumprimento")
+
+    def test_indeterminacao_pode_ser_resolvida_por_confirmacao_correlacionada(self):
+        self.mock.simular_resultado(self.contexto, SituacaoFinanceira.INDETERMINADO, self.comercial)
+        resultado = self.mock.simular_observacao(self.contexto, observacao_confirmada(self.contexto), self.comercial)
+        self.assertEqual(resultado.situacao, SituacaoConciliacao.REGULAR)
+        self.assertTrue(resultado.aplicar_cumprimento_material)
+
+    def test_confirmado_divergencia_replay_preserva_pendencia_e_fato(self):
+        confirmado = observacao_confirmada(self.contexto)
+        primeiro = self.mock.simular_observacao(self.contexto, confirmado, self.comercial)
+        self.divergir()
+        replay = self.mock.simular_observacao(self.contexto, confirmado, self.comercial)
+        self.assertTrue(replay.replay)
+        self.assertTrue(replay.estado.conciliacao_pendente)
+        self.assertEqual(primeiro.estado.confirmacao, replay.estado.confirmacao)
+        self.assertFalse(replay.aplicar_cumprimento_material)
+
+    def test_dois_pagamentos_preservam_primeiro_e_marcam_conflito(self):
+        primeiro = observacao_confirmada(self.contexto)
+        self.mock.simular_observacao(self.contexto, primeiro, self.comercial)
+        segundo = replace(primeiro, recurso=replace(primeiro.recurso, identificador="mock_segundo_pagamento"))
+        conflito = self.mock.simular_observacao(self.contexto, segundo, self.comercial)
+        self.assertEqual(conflito.situacao, SituacaoConciliacao.CONFLITO)
+        self.assertEqual(conflito.estado.confirmacao.recurso, primeiro.recurso)
+        self.assertFalse(conflito.aplicar_cumprimento_material)
+
+    def test_mesma_chave_em_oito_threads_retoma_mesma_sessao_na_instancia(self):
+        barrier = Barrier(8)
+        def criar(_):
+            barrier.wait(timeout=5)
+            return self.mock.criar_sessao(self.contexto)
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            sessoes = list(executor.map(criar, range(8)))
+        self.assertTrue(all(sessao is sessoes[0] for sessao in sessoes))
+
+    def test_oito_chaves_na_mesma_obrigacao_admitem_uma_intencao_na_instancia(self):
+        mock = CheckoutMock(relogio=lambda: AGORA)
+        barrier = Barrier(8)
+        def criar(i):
+            contexto = replace(self.contexto, chave_idempotencia=f"mock-chave-{i}",
+                               tentativa_id=f"mock-tentativa-{i}", referencia_externa=f"mock-ref-{i}")
+            barrier.wait(timeout=5)
+            try:
+                mock.criar_sessao(contexto)
+                return "criada"
+            except ConflitoFinanceiro:
+                return "conflito"
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            resultados = list(executor.map(criar, range(8)))
+        self.assertEqual(resultados.count("criada"), 1)
+        self.assertEqual(resultados.count("conflito"), 7)
+
+
+class TestesPreservacaoPendencias(TestCase):
+    def setUp(self):
+        self.contexto = contexto_material()
+        self.comercial = ContextoComercial(
+            "pedido-1", SituacaoPedido.PENDENTE, SituacaoReserva.ATIVA, PRAZO, True,
+        )
+
+    def preparar_pendencia(self, pendencia):
+        mock = CheckoutMock(relogio=lambda: AGORA)
+        mock.criar_sessao(self.contexto)
+        observacao = observacao_confirmada(self.contexto)
+        if pendencia is SituacaoConciliacao.DIVERGENCIA:
+            mock.simular_observacao(
+                self.contexto, replace(observacao, valor_centavos=1), self.comercial,
+            )
+        else:
+            mock.simular_observacao(self.contexto, observacao, self.comercial)
+            outra = replace(
+                observacao, recurso=replace(observacao.recurso, identificador="mock_outro_pagamento"),
+            )
+            mock.simular_observacao(self.contexto, outra, self.comercial)
+        self.assertEqual(mock.consultar_situacao(self.contexto).conciliacao, pendencia)
+        return mock
+
+    def test_pendencias_sobrevivem_a_todos_os_status_de_pagamento(self):
+        for pendencia in (SituacaoConciliacao.DIVERGENCIA, SituacaoConciliacao.CONFLITO):
+            for situacao in (*SituacaoFinanceira, None):
+                with self.subTest(pendencia=pendencia, situacao=situacao):
+                    mock = self.preparar_pendencia(pendencia)
+                    observacao = replace(observacao_confirmada(self.contexto), situacao=situacao)
+                    resultado = mock.simular_observacao(self.contexto, observacao, self.comercial)
+                    self.assertEqual(resultado.situacao, pendencia)
+                    self.assertEqual(resultado.estado.conciliacao, pendencia)
+                    self.assertTrue(resultado.estado.conciliacao_pendente)
+                    self.assertTrue(resultado.preservar_reserva)
+                    self.assertFalse(resultado.aplicar_cumprimento_material)
+                    if situacao is SituacaoFinanceira.CONFIRMADO:
+                        self.assertIsNotNone(resultado.estado.confirmacao)
+
+    def test_pendencia_nao_dispensa_validacao_da_observacao(self):
+        original = observacao_confirmada(self.contexto)
+        for pendencia in (SituacaoConciliacao.DIVERGENCIA, SituacaoConciliacao.CONFLITO):
+            for observacao in (
+                replace(original, valor_centavos=1),
+                replace(original, moeda="USD"),
+                replace(original, correlacao=replace(original.correlacao, finalidade=FinalidadeFinanceira.FRETE)),
+                replace(original, correlacao=replace(original.correlacao, referencia_externa="mock_outra_ref")),
+                replace(original, correlacao=replace(original.correlacao, empresa_recebedora_id="mock_outra_empresa")),
+                replace(original, correlacao=replace(original.correlacao, proveniencia=HOMOLOG)),
+                replace(original, recurso=replace(original.recurso, proveniencia=HOMOLOG)),
+                replace(original, ocorrido_em=AGORA + timedelta(seconds=1)),
+            ):
+                with self.subTest(pendencia=pendencia, observacao=observacao):
+                    mock = self.preparar_pendencia(pendencia)
+                    anterior = mock.consultar_situacao(self.contexto).confirmacao
+                    resultado = mock.simular_observacao(self.contexto, observacao, self.comercial)
+                    self.assertEqual(resultado.estado.conciliacao, pendencia)
+                    self.assertEqual(resultado.estado.confirmacao, anterior)
+                    self.assertFalse(resultado.aplicar_cumprimento_material)
+                    self.assertTrue(resultado.preservar_reserva)
+
+    def test_fatos_posteriores_nao_apagam_pendencias(self):
+        for pendencia in (SituacaoConciliacao.DIVERGENCIA, SituacaoConciliacao.CONFLITO):
+            for tipo in (TipoRecursoFinanceiro.REFUND, TipoRecursoFinanceiro.CHARGEBACK):
+                with self.subTest(pendencia=pendencia, tipo=tipo):
+                    mock = self.preparar_pendencia(pendencia)
+                    estado = mock.simular_observacao(
+                        self.contexto, observacao_confirmada(self.contexto), self.comercial,
+                    ).estado
+                    fato = FatoFinanceiroPosterior(
+                        RecursoFinanceiro(tipo, "mock_fato_posterior", MOCK),
+                        estado.confirmacao.recurso, "BRL", 100,
+                    )
+                    aceito = conciliar_fato_posterior(estado, fato)
+                    self.assertEqual(aceito.estado.conciliacao, pendencia)
+                    self.assertEqual(aceito.estado.fatos_posteriores, (fato,))
+                    self.assertEqual(aceito.estado.confirmacao, estado.confirmacao)
+                    self.assertTrue(aceito.preservar_reserva)
+                    replay = conciliar_fato_posterior(aceito.estado, fato)
+                    self.assertTrue(replay.replay)
+                    self.assertIs(replay.estado, aceito.estado)
+                    self.assertTrue(replay.preservar_reserva)
+                    self.assertFalse(replay.aplicar_cumprimento_material)
+                    for invalido in (
+                        replace(fato, pagamento=replace(fato.pagamento, identificador="mock_sem_vinculo")),
+                        replace(fato, valor_centavos=estado.confirmacao.valor_centavos + 1),
+                    ):
+                        rejeitado = conciliar_fato_posterior(estado, invalido)
+                        self.assertEqual(rejeitado.estado.conciliacao, pendencia)
+                        self.assertEqual(rejeitado.estado.fatos_posteriores, ())
+                        self.assertEqual(rejeitado.estado.confirmacao, estado.confirmacao)
+                        self.assertTrue(rejeitado.preservar_reserva)
+                    conflito = conciliar_fato_posterior(aceito.estado, replace(fato, valor_centavos=101))
+                    self.assertEqual(conflito.estado.conciliacao, SituacaoConciliacao.CONFLITO)
+                    self.assertEqual(conflito.estado.fatos_posteriores, (fato,))
+                    self.assertFalse(conflito.aplicar_cumprimento_material)
+
+    def test_indeterminacao_sem_divergencia_pode_ser_esclarecida(self):
+        for situacao in (
+            SituacaoFinanceira.PENDENTE, SituacaoFinanceira.REJEITADO, SituacaoFinanceira.CONFIRMADO,
+        ):
+            with self.subTest(situacao=situacao):
+                mock = CheckoutMock(relogio=lambda: AGORA)
+                mock.criar_sessao(self.contexto)
+                mock.simular_resultado(self.contexto, SituacaoFinanceira.INDETERMINADO, self.comercial)
+                resultado = mock.simular_resultado(self.contexto, situacao, self.comercial)
+                self.assertEqual(resultado.estado.conciliacao, SituacaoConciliacao.REGULAR)
+                self.assertEqual(resultado.estado.situacao, situacao)
+                self.assertEqual(
+                    resultado.aplicar_cumprimento_material, situacao is SituacaoFinanceira.CONFIRMADO,
+                )
+
+    def test_confirmacao_tardia_ou_cancelada_preserva_pendencia_e_fato(self):
+        for pendencia in (SituacaoConciliacao.DIVERGENCIA, SituacaoConciliacao.CONFLITO):
+            for comercial in (
+                replace(self.comercial, pedido=SituacaoPedido.CANCELADO),
+                replace(self.comercial, cancelamento_solicitado=True),
+                replace(self.comercial, reserva=SituacaoReserva.EXPIRADA, reserva_expira_em=AGORA),
+                replace(self.comercial, elegivel_para_cumprimento=False),
+            ):
+                with self.subTest(pendencia=pendencia, comercial=comercial):
+                    mock = self.preparar_pendencia(pendencia)
+                    resultado = mock.simular_observacao(
+                        self.contexto, observacao_confirmada(self.contexto), comercial,
+                    )
+                    self.assertEqual(resultado.estado.conciliacao, pendencia)
+                    self.assertEqual(resultado.estado.confirmacao.confirmado_em, AGORA)
+                    self.assertFalse(resultado.aplicar_cumprimento_material)
+
+    def test_replay_de_confirmacao_pendente_preserva_reserva_sem_reaplicar(self):
+        for pendencia in (SituacaoConciliacao.DIVERGENCIA, SituacaoConciliacao.CONFLITO):
+            with self.subTest(pendencia=pendencia):
+                mock = self.preparar_pendencia(pendencia)
+                observacao = observacao_confirmada(self.contexto)
+                primeiro = mock.simular_observacao(self.contexto, observacao, self.comercial)
+                replay = mock.simular_observacao(self.contexto, observacao, self.comercial)
+                self.assertEqual(replay.estado, primeiro.estado)
+                self.assertEqual(replay.estado.conciliacao, pendencia)
+                self.assertTrue(replay.replay)
+                self.assertTrue(replay.preservar_reserva)
+                self.assertFalse(replay.aplicar_cumprimento_material)
