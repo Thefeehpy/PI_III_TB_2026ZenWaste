@@ -1,6 +1,4 @@
 from decimal import Decimal, ROUND_HALF_UP
-import hashlib
-import json
 import secrets
 from datetime import timedelta
 
@@ -12,16 +10,12 @@ from app.excecoes import ErroRegraNegocio, ErroConflito, ErroProcessamentoPagame
 
 from anuncios.models import Anuncio, Reserva
 from empresas.models import Empresa
+from pedidos.financeiro import calcular_resumo_dados as _calcular_resumo_dados
 from pedidos.integracoes import ResultadoPagamento, ErroIntegracaoPagamento, obter_integracao_pagamento
 from pedidos.models import Pedido, TentativaPagamento, EventoWebhook
 from produtos.models import Produto
 from produtos.disponibilidade import quantidade_comprometida
 from produtos.servicos import registrar_movimentacao_estoque
-
-
-def _calcular_resumo_dados(dados):
-    conteudo = json.dumps(dados, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(conteudo.encode("utf-8")).hexdigest()
 
 
 def _exigir_chave_idempotencia(valor):
