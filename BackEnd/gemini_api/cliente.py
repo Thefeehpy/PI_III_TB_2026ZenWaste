@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+from httpx import ConnectError, TimeoutException
 
 try:
     from google import genai
@@ -22,18 +23,18 @@ def _mensagem_erro_segura(erro):
     codigo = getattr(erro, "code", None)
     if codigo == 429:
         return "Limite de uso do Gemini atingido. Confira a cota do projeto no Google AI Studio."
-    if codigo == 503:
+    if codigo in (500, 502, 503):
         return "Gemini temporariamente sobrecarregado. Tente novamente em alguns minutos."
-    if codigo == 504 or "timed out" in texto_erro.lower() or "timeout" in texto_erro.lower():
+    if isinstance(erro, TimeoutException) or codigo == 504 or "timed out" in texto_erro.lower() or "timeout" in texto_erro.lower():
         return "O Gemini excedeu o tempo de resposta. Tente novamente em alguns minutos."
     if codigo == 404:
         return "Modelo Gemini indisponivel para este projeto. Confira GEMINI_MODEL no BackEnd/.env."
 
     if "reported as leaked" in texto_erro:
         return "A chave do Gemini configurada foi bloqueada por vazamento. Gere uma nova chave e salve em GEMINI_API_KEY."
-    if "PERMISSION_DENIED" in texto_erro or "API_KEY_INVALID" in texto_erro:
+    if codigo in (401, 403) or "PERMISSION_DENIED" in texto_erro or "API_KEY_INVALID" in texto_erro:
         return "A chave do Gemini nao tem permissao para gerar conteudo. Confira ou troque a GEMINI_API_KEY."
-    if "ConnectError" in texto_erro or "WinError 10013" in texto_erro:
+    if isinstance(erro, ConnectError) or "ConnectError" in texto_erro or "WinError 10013" in texto_erro:
         return "Nao foi possivel conectar ao Gemini a partir deste ambiente."
 
     return "Nao foi possivel obter resposta do Gemini agora."
@@ -68,20 +69,24 @@ def ia_disponivel():
     return cliente is not None
 
 
-def _gerar_conteudo(instrucao):
+def _gerar_conteudo(instrucao, *, exigir_resposta=False):
     global ultimo_erro
 
     if cliente is None:
+        if exigir_resposta:
+            raise RuntimeError(obter_situacao_ia()["message"])
         return None
 
     try:
         resposta = cliente.models.generate_content(
             model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
             contents=instrucao,
-            config={"http_options": {"timeout": 30000}},
+            config={"http_options": {"timeout": 30000, "retry_options": {"attempts": 2}}},
         )
     except Exception as erro:
         ultimo_erro = _mensagem_erro_segura(erro)
+        if exigir_resposta:
+            raise RuntimeError(ultimo_erro) from None
         return None
 
     texto = getattr(resposta, "text", None)
@@ -90,6 +95,8 @@ def _gerar_conteudo(instrucao):
         return texto.strip()
 
     ultimo_erro = "O Gemini respondeu sem texto para esta solicitacao."
+    if exigir_resposta:
+        raise RuntimeError(ultimo_erro)
     return None
 
 

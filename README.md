@@ -1,5 +1,38 @@
 # Documentação central do ZenWaste
 
+## Assistente de compra no marketplace
+
+O campo “Descreva o que você precisa” consulta `POST /api/marketplace/assistant/`
+com `{"message": "Preciso de 500 kg de plástico, orçamento de R$ 2.000 para o material"}`.
+Pode ser usado por visitantes sem login e utiliza a configuração Gemini existente no backend
+(`GEMINI_API_KEY` e `GEMINI_MODEL`). Nenhuma migração é necessária.
+
+A IA interpreta material, quantidade, unidade, orçamento do material e requisitos técnicos.
+O backend compara títulos/categorias de anúncios ativos (excluindo os próprios quando há uma empresa logada), descarta
+ofertas vencidas ou sem saldo e retorna até três opções ordenadas pelo custo do material.
+Converte g/kg/t e calcula valores com Decimal; unidades incompatíveis são descartadas.
+O orçamento é comparado apenas com o custo do material. Frete, destino e condições
+de entrega são tratados em outro fluxo e não participam da busca do assistente.
+Requisitos técnicos são apresentados para confirmação, sem garantir adequação ao uso. Pedidos incompletos geram
+perguntas para o usuário complementar o texto e buscar novamente. A consulta não
+reserva estoque; o botão de compra segue para o checkout existente, que exige login.
+
+Falhas de interpretação ou indisponibilidade do Gemini retornam mensagem explícita,
+mantendo os filtros convencionais disponíveis. Limite: seis consultas por minuto por IP.
+Somente o texto do pedido é enviado ao Gemini; o catálogo é consultado localmente.
+
+Validação: `python manage.py test comercializacao.test_assistente` no `BackEnd` e
+`npm test -- src/components/AssistenteCompra.test.tsx` na raiz do projeto.
+
+Para popular o banco local com oito anúncios fictícios, execute
+`python manage.py seed_assistente_compra` no `BackEnd` (exige `DEBUG=True`).
+O comando cria uma empresa de demonstração sem senha de acesso e ofertas com
+o prefixo `[Teste IA]`, incluindo plásticos em kg e toneladas, papelão, alumínio
+e vidro. Pode ser repetido sem duplicar ou redefinir os anúncios existentes.
+Exemplo de busca: “Preciso de 500 kg de plástico para fabricar vasos,
+com orçamento de até R$ 2.000 para o material”. Os lotes de plástico
+permitem comparar preços e verificar exclusões por quantidade e orçamento.
+
 Documentos, diagramas, decisões e evidências: [00_INDICE.md](../../documentacao_zenwaste/00_INDICE.md).
 Destino: D:\SI\6_SEMESTRE_FHO\documentacao_zenwaste.
 

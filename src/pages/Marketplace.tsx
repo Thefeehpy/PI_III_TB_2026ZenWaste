@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { WasteCard } from "@/components/WasteCard";
 import { EstadoConsulta } from "@/components/EstadoConsulta";
 import { useAnuncios } from "@/contexts/MarketplaceContext";
+import { AssistenteCompra } from "@/components/AssistenteCompra";
 
 export default function Marketplace() {
   const [search, setSearch] = useState("");
@@ -37,6 +38,8 @@ export default function Marketplace() {
           Encontre materiais industriais para reaproveitar na sua cadeia produtiva
         </p>
       </div>
+
+      <AssistenteCompra />
 
       <div className="relative mb-6">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
