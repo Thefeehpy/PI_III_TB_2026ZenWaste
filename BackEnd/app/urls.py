@@ -29,5 +29,6 @@ urlpatterns = [
     path("api/fretes/", include("fretes.urls")),
     path("api/mtr/", include("mtr.urls")),
     path("api/esg/", include("esg.urls")),
+    path("api/notifications/", include("notificacoes.urls")),
     path("api/", include("pedidos.urls")),
 ]

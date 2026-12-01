@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'comercializacao.apps.ConfiguracaoComercializacao',
     'mercado.apps.ConfiguracaoMercado',
     'pedidos',
+    'notificacoes',
     'fretes.apps.ConfiguracaoFretes',
     'mtr.apps.ConfiguracaoMTR',
     'esg',

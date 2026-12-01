@@ -5,6 +5,7 @@ import { LayoutDashboard, LogIn, LogOut, Menu, Package, ShoppingBag, TrendingUp 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BotaoNotificacoes } from "@/components/BotaoNotificacoes";
 import { useAuth } from "@/contexts/AuthContext";
 import { rotaPainelEmpresa } from "@/lib/rotas-autenticacao";
 import logo from "@/assets/logo-zenwaste.png";
@@ -56,6 +57,7 @@ export function MarketplaceNavbar() {
         </nav>
 
         <div className="ml-auto hidden items-center gap-2 lg:flex">
+          {isAuthenticated && <BotaoNotificacoes />}
           <ThemeToggle />
 
           <Button variant="outline" size="sm" asChild>
@@ -87,6 +89,7 @@ export function MarketplaceNavbar() {
         </div>
 
         <div className="ml-auto flex items-center gap-2 lg:hidden">
+          {isAuthenticated && <BotaoNotificacoes />}
           <ThemeToggle />
           <Button
             size="icon"

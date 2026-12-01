@@ -195,6 +195,8 @@ def criar_pedido(empresa, dados, chave_idempotencia):
     if com_frete:
         from pedidos.fluxo_frete import criar_transporte
         criar_transporte(pedido, dados["destination"], dados.get("freightBudget"), dados.get("carrierIds", []))
+    from notificacoes.servicos import registrar_notificacao_pedido
+    registrar_notificacao_pedido(pedido, "pedido_criado")
     return pedido
 
 
@@ -322,6 +324,9 @@ def _aplicar_resultado_pagamento(pedido, pagamento, resultado):
     if pedido.modalidade_entrega == "quote":
         from pedidos.fluxo_frete import sincronizar_pagamento
         sincronizar_pagamento(pedido)
+    if pedido.situacao == Pedido.Situacao.PAGO:
+        from notificacoes.servicos import registrar_notificacao_pedido
+        registrar_notificacao_pedido(pedido, "pedido_pago", simulada=pagamento.provedor == "sandbox")
     return pedido
 
 
