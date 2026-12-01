@@ -14,8 +14,9 @@ from empresas.models import Empresa
 from mtr.models import OperadorMTR,RascunhoMTR,ConcessaoEmissaoSIGOR
 from mtr.sigor import preparacao as p
 from mtr.sigor.autoridade_api10 import AutoridadeHMACAPI10
-from mtr.sigor.emissao_controlada import ClienteEmissaoSIGOR
+from mtr.sigor.emissao_controlada import ClienteEmissaoSIGOR, validar_wire
 from mtr.sigor.leitura import RespostaPrivada
+from mtr.sigor.protocolo import interpretar_emissao
 from mtr.servicos_mvp import ErroMTR
 
 META={'formato':p.FORMATO,'empresa_email':'empresa-api10@example.test','cnpj_informado':'1234567800019','unidade':99001,
@@ -124,17 +125,39 @@ class TestesAutoridadeAPI10(SimpleTestCase):
             self.assertFalse(destino_permitido(('192.0.2.1',443),{'192.0.2.1'}))
 
     def test_contrato_ficticio_correlacao_explicita(self):
-        raiz=Path(__file__).parent/'dados'
-        request=(raiz/'api10_requisicao_ficticia.json').read_text(encoding='utf-8')
-        response=(raiz/'api10_resposta_ficticia.json').read_bytes()
-        valor=ClienteEmissaoSIGOR().interpretar(RespostaPrivada(200,'application/json',response),request)
-        self.assertEqual(valor.estado,'CONFIRMADA');self.assertEqual(valor.numero_nacional,'900000000001')
-        for modo in ['ausente','divergente']:
-            bruto=json.loads(response)
-            if modo=='ausente':bruto['respostaApiwsManifestoDTO'][0].pop('seuCodigo')
-            else:bruto['respostaApiwsManifestoDTO'][0]['seuCodigo']='OUTRA'
-            v=ClienteEmissaoSIGOR().interpretar(RespostaPrivada(200,'application/json',json.dumps(bruto).encode()),request)
-            self.assertEqual(v.estado,'INDETERMINADA')
+        raiz = Path(__file__).parent / 'dados'
+        wire = (raiz / 'api10_requisicao_ficticia.json').read_text(encoding='utf-8')
+        raw = (raiz / 'api10_resposta_ficticia.json').read_bytes()
+        resposta = RespostaPrivada(200, 'application/json', raw)
+        payload = validar_wire(wire)
+        self.assertTrue(p.cnpj_completo(payload[0]['transportador']['cpfCnpj']))
+        valor = ClienteEmissaoSIGOR().interpretar(resposta, wire)
+        self.assertEqual(valor, interpretar_emissao(resposta, payload))
+        self.assertEqual((valor.estado, valor.codigo), ('CONFIRMADA', 'API10_CONFIRMADA'))
+        self.assertEqual(valor.numero_nacional, '900000000001')
+        self.assertIsNone(valor.numero_estadual)
+        self.assertEqual(valor.validacoes, {
+            'manifesto': True, 'transportador': True, 'destinador': True, 'item': True, 'erro_nacional': False,
+        })
+
+        for mudanca, codigo in (
+            ({'seuCodigo': None}, 'CORRELACAO_NAO_COMPROVADA'),
+            ({'seuCodigo': 'OUTRA'}, 'CORRELACAO_NAO_COMPROVADA'),
+            ({'transportador': {'unidade': 1}}, 'PARTICIPANTE_DIVERGENTE'),
+            ({'listaManifestoResiduos': []}, 'ITEM_INCOMPATIVEL'),
+            ({'manifestoNumeroNacional': None}, 'RETORNO_PARCIAL_OU_INCONSISTENTE'),
+        ):
+            with self.subTest(codigo=codigo):
+                bruto = json.loads(raw)
+                bruto['respostaApiwsManifestoDTO'][0].update(mudanca)
+                alterada = RespostaPrivada(200, 'application/json', json.dumps(bruto).encode())
+                valor = ClienteEmissaoSIGOR().interpretar(alterada, wire)
+                self.assertEqual((valor.estado, valor.codigo), ('INDETERMINADA', codigo))
+
+        bruto = json.loads(raw)
+        del bruto['respostaApiwsManifestoDTO'][0]['seuCodigo']
+        sem_referencia = RespostaPrivada(200, 'application/json', json.dumps(bruto).encode())
+        self.assertEqual(ClienteEmissaoSIGOR().interpretar(sem_referencia, wire).estado, 'INDETERMINADA')
 
 
 class TestesGateEspecificoAPI10(TransactionTestCase):

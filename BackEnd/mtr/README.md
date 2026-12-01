@@ -30,6 +30,8 @@ O catálogo de referência contém somente códigos e descrições de resíduos,
 
 ## Contratos usados pela interface
 
+A [matriz de contratos SIGOR-MTR](../../docs/CONTRATOS_SIGOR_MTR.md) registra métodos, rotas e evidências de homologação por operação.
+
 Base `/api/mtr`, com autenticação empresarial. Comandos recebem `Idempotency-Key` UUID; revisão e autorização exigem também sessão individual `X-MTR-Actor-Token` vinculada à empresa.
 
 | Operação | Método e caminho relativo |
