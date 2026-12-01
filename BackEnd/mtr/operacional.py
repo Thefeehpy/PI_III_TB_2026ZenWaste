@@ -129,8 +129,8 @@ def validar(r):
 
 
 def revisar(empresa,id,entrada,op):
-    op=s.operador_transacional(op,empresa,'pode_revisar')
     r=s.rascunho_da_empresa(empresa,id,True);s.versao(r,entrada['versao'])
+    op=s.operador_transacional(op,empresa,'pode_revisar',rascunho=r)
     if r.estado!='RASCUNHO':raise s.ErroMTR('REVISAO_EXISTENTE','Retome a revisão existente sem reescrever os dados.')
     v=validar(r)
     if not v['valido_para_preparacao']:raise s.ErroMTR('PENDENCIAS_AMBIENTAIS','Corrija as pendências antes da revisão.',422,pendencias=v['pendencias'])
@@ -140,7 +140,7 @@ def revisar(empresa,id,entrada,op):
     for papel,prefix in [('GERADOR','gerador'),('TRANSPORTADOR','transportador'),('DESTINADOR','destinador')]:
         registro,_=a.registrar_vinculo(empresa,{'papel':papel,'cpf_cnpj':r.dados[prefix+'_cnpj'],
             'unidade':inteiro(r.dados[prefix+'_unidade']),'simulado':sim,'confirmar_habilitacao':True,
-            'evidencia_sha256':r.contexto['evidencia_participantes']},op)
+            'evidencia_sha256':r.contexto['evidencia_participantes']},op,rascunho=r)
         ids[papel]=registro['id']
     catalogo=_catalogo(r);caps={}
     # Capturas são declarações versionadas revisadas, não consultas governamentais fabricadas.
@@ -155,7 +155,7 @@ def revisar(empresa,id,entrada,op):
             fonte_sha256=r.contexto['evidencia_classificacao'])
         caps[operacao]=str(c.pk)
     r.estado='APROVADO';r.versao+=1;r.save()
-    a.revisar_ambiental(empresa,id,{'versao':r.versao,'vinculos':ids,'catalogos':caps,'confirmacoes':entrada['confirmacoes']},op)
+    a.revisar_ambiental(empresa,id,{'versao':r.versao,'vinculos':ids,'catalogos':caps,'confirmacoes':entrada['confirmacoes']},op,piloto_independente=True)
     s.evento(r,'revisao_responsavel_aprovada',op,versao=r.versao,simulado=sim)
     return detalhe(r),201
 
@@ -163,10 +163,10 @@ def revisar(empresa,id,entrada,op):
 def preparar(empresa,id,entrada,op):
     r=s.rascunho_da_empresa(empresa,id,True);s.versao(r,entrada['versao'])
     if r.estado!='APROVADO':raise s.ErroMTR('REVISAO_NECESSARIA','Aprove a revisão antes de preparar a intenção.')
-    if entrada['modo']=='HOMOLOGACAO' and (r.contexto['dados_simulados'] or not op.verificado_homologacao):
+    if entrada['modo']=='HOMOLOGACAO' and r.contexto['dados_simulados']:
         raise s.ErroMTR('EVIDENCIAS_NAO_COMPROVADAS','Dados simulados ou pessoa sem habilitação conferida não podem preparar envio governamental.',422)
     rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r).latest('criada_em')
-    a.preparar_despacho(empresa,id,{'revisao_id':str(rev.pk),'modo':entrada['modo'],'confirmar_preparacao':entrada['confirmar_preparacao']},op)
+    a.preparar_despacho(empresa,id,{'revisao_id':str(rev.pk),'modo':entrada['modo'],'confirmar_preparacao':entrada['confirmar_preparacao']},op,piloto_independente=True)
     r.estado='PREPARADA';r.save(update_fields=['estado','atualizado_em'])
     s.evento(r,'intencao_operacional_preparada',op,emissao_oficial=False)
     return detalhe(r),201

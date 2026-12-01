@@ -135,6 +135,45 @@ class RegistroImutavelMTR(models.Model):
     def delete(self, *args, **kwargs): raise ValidationError('Registro histórico MTR não pode ser excluído.')
 
 
+class AprovacaoOperadorHomologacao(RegistroImutavelMTR):
+    """Designação temporária para revisão e preparo de um rascunho independente."""
+
+    REVISAO_E_PREPARACAO = "REVISAO_E_PREPARACAO"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    chave = models.UUIDField(unique=True)
+    rascunho = models.ForeignKey(RascunhoMTR, on_delete=models.PROTECT)
+    operador = models.ForeignKey(OperadorMTR, on_delete=models.PROTECT)
+    aprovador = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    unidade = models.PositiveIntegerField()
+    versao_rascunho = models.PositiveIntegerField()
+    escopo = models.CharField(max_length=24, default=REVISAO_E_PREPARACAO)
+    cenario_sha256 = models.CharField(max_length=64)
+    representacao_sha256 = models.CharField(max_length=64)
+    ambiental_sha256 = models.CharField(max_length=64)
+    valida_desde = models.DateTimeField()
+    valida_ate = models.DateTimeField()
+    criada_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        permissions = [("aprovar_operador_homologacao", "Aprovar e revogar operador do piloto MTR")]
+        indexes = [models.Index(fields=["rascunho", "operador", "valida_ate"], name="mtr_aprovacao_vigencia_idx")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(valida_desde__lt=models.F("valida_ate")), name="mtr_aprovacao_vigencia_valida"),
+            models.CheckConstraint(condition=models.Q(unidade__gte=1, versao_rascunho__gte=1, escopo="REVISAO_E_PREPARACAO"), name="mtr_aprovacao_escopo_valido"),
+        ]
+
+
+class RevogacaoOperadorHomologacao(RegistroImutavelMTR):
+    aprovacao = models.OneToOneField(AprovacaoOperadorHomologacao, on_delete=models.PROTECT, primary_key=True, related_name="revogacao")
+    aprovador = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    criada_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+
+
 class RevisaoMTR(RegistroImutavelMTR):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     rascunho = models.ForeignKey(RascunhoMTR, on_delete=models.PROTECT, related_name='revisoes')

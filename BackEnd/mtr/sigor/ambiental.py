@@ -48,9 +48,9 @@ def obter_vinculo(empresa,id,papel=None,bloquear=False):
     if RevogacaoVinculoSIGOR.objects.filter(pk=v.pk).exists() or v.valido_ate and v.valido_ate<=timezone.now(): raise ErroMTR('VINCULO_INATIVO','A evidência do vínculo expirou ou foi revogada; revise os participantes.')
     return v
 
-def registrar_vinculo(empresa,dados,op):
+def registrar_vinculo(empresa,dados,op,*,rascunho=None):
     checar_campos(dados,{'papel','cpf_cnpj','unidade','simulado','evidencia_sha256','valido_ate','confirmar_habilitacao'})
-    op=operador_transacional(op,empresa,'pode_revisar')
+    op=operador_transacional(op,empresa,'pode_revisar',rascunho=rascunho)
     if dados.get('papel') not in PAPEIS or dados.get('confirmar_habilitacao') is not True or type(dados.get('simulado')) is not bool or not re.fullmatch(r'[0-9a-f]{64}',str(dados.get('evidencia_sha256',''))): raise ErroMTR('EVIDENCIA_NECESSARIA','Informe papel, origem simulada ou real e hash da evidência; confirme a habilitação documental.',422)
     try: cnpj=identificador(dados.get('cpf_cnpj')); unidade=inteiro(dados.get('unidade')); documento_empresa=identificador(empresa.cnpj)
     except ValueError: raise ErroMTR('PARTICIPANTE_INVALIDO','Confira o identificador e a unidade ambiental.',422) from None
@@ -130,9 +130,10 @@ def catalogos_da_revisao(empresa,ids,dados):
     if erros: raise ErroMTR('PENDENCIAS_AMBIENTAIS','Corrija os dados ambientais antes de revisar.',422,pendencias=erros)
     return caps,cat
 
-def revisar_ambiental(empresa,rascunho_id,dados,op):
+def revisar_ambiental(empresa,rascunho_id,dados,op,*,piloto_independente=False):
     checar_campos(dados,{'versao','vinculos','catalogos','confirmacoes'})
-    op=operador_transacional(op,empresa,'pode_revisar'); r=rascunho_da_empresa(empresa,rascunho_id,True); versao(r,dados.get('versao'))
+    r=rascunho_da_empresa(empresa,rascunho_id,True); versao(r,dados.get('versao'))
+    op=operador_transacional(op,empresa,'pode_revisar',rascunho=r if piloto_independente else None)
     if r.frete_id is None:
         from mtr.operacional import validar
         if r.estado!='APROVADO' or RevisaoAmbientalSIGOR.objects.filter(rascunho=r).exists():
@@ -169,14 +170,19 @@ def revisar_ambiental(empresa,rascunho_id,dados,op):
     rev=RevisaoAmbientalSIGOR.objects.create(rascunho=r,operador=op,snapshot=primitivo(snapshot),resumo=hash_dados(snapshot))
     return {'id':str(rev.pk),'rascunho_id':str(r.pk),'resumo':rev.resumo,'emissao_real_habilitada':False},201
 
-def preparar_despacho(empresa,rascunho_id,dados,op):
+def preparar_despacho(empresa,rascunho_id,dados,op,*,piloto_independente=False):
     checar_campos(dados,{'revisao_id','modo','confirmar_preparacao'})
-    op=operador_transacional(op,empresa,'pode_autorizar'); r=rascunho_da_empresa(empresa,rascunho_id,True)
+    r=rascunho_da_empresa(empresa,rascunho_id,True)
+    preparo_local = piloto_independente and not r.frete_id and r.ambiente=='HOMOLOGACAO' and dados.get('modo')=='HOMOLOGACAO'
+    capacidade = 'pode_preparar_intencao' if preparo_local else 'pode_autorizar'
+    op=operador_transacional(op,empresa,capacidade,rascunho=r if preparo_local else None)
     if r.frete_id is None:
         from mtr.operacional import exigir_ausencia_resultado_pendente
         exigir_ausencia_resultado_pendente(empresa)
     if r.ambiente=='HOMOLOGACAO' and dados.get('modo')=='HOMOLOGACAO' and not op.verificado_homologacao:
-        raise ErroMTR('EVIDENCIAS_NAO_COMPROVADAS','Representação/habilitação individual precisa ser conferida antes de preparar homologação.',422)
+        from mtr.aprovacao_homologacao import aprovacao_vigente
+        if not preparo_local or not aprovacao_vigente(r,op,capacidade):
+            raise ErroMTR('EVIDENCIAS_NAO_COMPROVADAS','Representação/habilitação individual precisa ser conferida antes de preparar homologação.',422)
     if dados.get('confirmar_preparacao') is not True or dados.get('modo') not in {'SIMULACAO','HOMOLOGACAO'}: raise ErroMTR('CONFIRMACAO_NECESSARIA','Autorize a preparação e informe seu modo.',422)
     if DespachoSIGOR.objects.filter(rascunho=r).exists(): raise ErroMTR('DESPACHO_EXISTENTE','Já existe intenção; consulte o estado antes de qualquer outra operação.')
     rev=RevisaoAmbientalSIGOR.objects.filter(pk=uuid_valido(dados.get('revisao_id')),rascunho=r).first()

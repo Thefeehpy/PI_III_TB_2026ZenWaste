@@ -61,6 +61,8 @@ Os comandos administrativos requerem `MTR_ISOLADO_ESPERADO`, fornecido pela conf
 
 Comandos nativos: `mtr_preparar_homologacao`, `mtr_vincular_operador` e `mtr_conceder_api10`. Usar `--help` com settings isolados. Vinculação e concessão exigem terminal pessoal; senha não é recebida como argumento. O vínculo é idempotente, preserva permissões existentes e cria novos vínculos sem poderes ambientais.
 
+A [operação administrativa MTR-HOM-01E](../../docs/MTR_HOM_01E_APROVACAO_OPERADOR.md) documenta a aprovação temporária, a revogação e a distinção entre preparo e emissão API10.
+
 ## Migrations
 
 As migrations `0002`/`0003` sustentam a jornada persistente e o despacho. A `0004` permite o cenário independente, cria solicitação/concessão e protege fatos históricos. A `0005` impede reabrir por SQL um rascunho aprovado para alterar seus dados. Não executar no banco principal sem procedimento de implantação separado.

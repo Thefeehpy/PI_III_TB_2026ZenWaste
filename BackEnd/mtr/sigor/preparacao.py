@@ -62,8 +62,8 @@ def metadata():
     return v
 
 
-def carregar_metadata_runtime():
-    """O processo do servidor lê somente cadastro sem segredos, nunca homologacao.json ou chave Q2."""
+def carregar_metadata_privada():
+    """Carrega evidências por referência sem associar contas ou habilitar emissão."""
     caminho=os.environ.get('MTR_SIGOR_CADASTRO_API10')
     if not caminho:return
     p=Path(caminho)
@@ -81,7 +81,14 @@ def carregar_metadata_runtime():
     except Exception:
         settings.MTR_SIGOR_CADASTRO_METADATA=None
         raise ErroMTR('CADASTRO_API10_INVALIDO','Não foi possível validar metadados API10; nenhum vínculo aplicado.',422) from None
-    # A configuração não cria empresa/pessoa, não concede poderes nem marca operador verificado.
+    return p
+
+
+def carregar_metadata_runtime():
+    if carregar_metadata_privada() is None:
+        return
+    v = metadata()
+    # O vínculo de conta da API10 mantém os requisitos anteriores.
     empresas=list(Empresa.objects.filter(email__iexact=v['empresa_email'],ativo=True)[:2])
     if len(empresas)!=1:return
     empresa=empresas[0];op=_operador(empresa,v)
