@@ -69,7 +69,7 @@ class AutoridadeEmissaoAPI10:
         raise ErroMTR('AUTORIDADE_API10_INDISPONIVEL','Autoridade específica de emissão não configurada.',403)
 
 
-def registrar_concessao(solicitacao,escopo,assinatura,autoridade):
+def registrar_concessao(solicitacao,escopo,assinatura,autoridade,*,concedente=None):
     """No public endpoint. Called only by future trusted approval integration, never browser input."""
     from django.db import transaction
     from django.utils.dateparse import parse_datetime
@@ -89,6 +89,23 @@ def registrar_concessao(solicitacao,escopo,assinatura,autoridade):
     if not isinstance(assinatura,str) or not 1<=len(assinatura)<=8192:raise ErroMTR('CONCESSAO_INVALIDA','Assinatura verificável necessária.',422)
     with transaction.atomic():
         from mtr.models import DespachoSIGOR
+        from mtr.sigor.despacho import empresa_lock
+        from mtr.sigor.habilitacao_api10 import conferir_concessao, negar, restrita
+        from mtr.sigor.autoridade_api10 import AutoridadeHMACAPI10
+
+        if restrita(solicitacao.despacho):
+            from django.contrib.auth import get_user_model
+            empresa_lock(solicitacao.despacho.rascunho.empresa)
+            atual=get_user_model().objects.select_for_update().filter(pk=concedente.pk).first() if concedente else None
+            if (not atual or atual.get_session_auth_hash()!=concedente.get_session_auth_hash()
+                    or not isinstance(autoridade,AutoridadeHMACAPI10)):
+                raise negar('CONCEDENTE_API10_INVALIDO')
+            conferir_concessao(solicitacao,escopo,atual)
+            anterior=ConcessaoEmissaoSIGOR.objects.filter(solicitacao=solicitacao).first()
+            if anterior:
+                if anterior.escopo==escopo and anterior.assinatura_sha256==sha256(assinatura.encode()).hexdigest():
+                    return anterior
+                raise negar('CONCESSAO_API10_IMUTAVEL')
         d=DespachoSIGOR.objects.select_for_update().get(pk=solicitacao.despacho_id)
         if d.simulado or d.tentativas or d.estado!='PREPARADA':raise ErroMTR('INTENCAO_NAO_AUTORIZAVEL','A intenção não está disponível para um envio novo.')
         if hash_dados(solicitacao.escopo)!=solicitacao.resumo or d.resumo!=escopo['payload_sha256'] or d.revisao.resumo!=escopo['snapshot_sha256']:

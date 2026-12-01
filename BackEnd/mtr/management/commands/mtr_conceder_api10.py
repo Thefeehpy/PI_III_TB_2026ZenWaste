@@ -21,6 +21,7 @@ class Command(BaseCommand):
         parser.add_argument('--evidencia-aprovacao',required=True)
         parser.add_argument('--minutos',type=int,default=15)
         parser.add_argument('--preparar-liberacao',default=None)
+        parser.add_argument('--concedente',default=None)
     def handle(self,*args,**options):
         if not sys.stdin.isatty():raise CommandError('A aprovação exige terminal pessoal interativo; não é automática.')
         exigir_ambiente_mtr05()
@@ -28,6 +29,10 @@ class Command(BaseCommand):
         from mtr.sigor.preparacao import carregar_metadata_runtime
         carregar_metadata_runtime()
         try:
+            from mtr.sigor.habilitacao_api10 import restrita
+            inicial=SolicitacaoEmissaoSIGOR.objects.select_related('despacho').filter(pk=options['solicitacao']).first()
+            if inicial and restrita(inicial.despacho):
+                return self.conceder_ensaio(inicial,options)
             with transaction.atomic():
                 pedido=SolicitacaoEmissaoSIGOR.objects.select_related('despacho__rascunho__empresa','operador__usuario').get(pk=options['solicitacao'])
                 empresa=pedido.despacho.rascunho.empresa;op=pedido.operador
@@ -53,3 +58,25 @@ class Command(BaseCommand):
                     json.dump({k:escopo[k] for k in ['intencao_id','referencia','snapshot_sha256','payload_sha256']},arquivo)
             self.stdout.write('Concessão registrada: '+str(c.pk)+'. Nenhum HTTP executado. A liberação só será carregada se configurada explicitamente no servidor.')
         except ErroMTR as e:raise CommandError('Preparação/concessão não concluída: '+str(e.detail.get('codigo','BLOQUEADA'))) from None
+
+    def conceder_ensaio(self,pedido,options):
+        from django.contrib.auth import authenticate
+        from mtr.sigor.habilitacao_api10 import conferir, concedente_autorizado
+
+        if not options['concedente'] or options['preparar_liberacao']:
+            raise CommandError('Informe o concedente individual. A liberação de envio é uma decisão separada.')
+        pessoa=authenticate(username=options['concedente'],password=getpass('Senha pessoal do concedente API10: '))
+        concedente_autorizado(pessoa,pedido.operador)
+        conferir(pedido.despacho,'CONCEDER',operador=pedido.operador,concedente=pessoa)
+        referencia=pedido.escopo['referencia']
+        self.stdout.write(f'Ensaio HML {pedido.despacho_id} | referência {referencia}')
+        self.stdout.write(f"Snapshot {pedido.escopo['snapshot_sha256']} | payload {pedido.escopo['payload_sha256']}")
+        self.stdout.write(f"Concedente {pessoa.pk} | janela de {options['minutos']} minutos | envio sujeito a decisão separada.")
+        if getpass('Digite AUTORIZAR '+referencia+' para confirmar pessoalmente: ')!='AUTORIZAR '+referencia:
+            raise CommandError('Concessão cancelada.')
+        agora=timezone.now()
+        escopo={**pedido.escopo,'inicio':agora.isoformat(),'fim':(agora+timedelta(minutes=options['minutos'])).isoformat(),
+                'aprovador':f'django:{pessoa.pk}','evidencia_aprovacao':options['evidencia_aprovacao']}
+        autoridade=AutoridadeHMACAPI10()
+        c=registrar_concessao(pedido,escopo,autoridade.assinar(escopo),autoridade,concedente=pessoa)
+        self.stdout.write(f'Concessão {c.pk} registrada. A liberação de envio é separada.')

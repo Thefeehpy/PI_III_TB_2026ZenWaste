@@ -17,8 +17,12 @@ class ContaServidor:
     def __repr__(self): return '<Conta SIGOR privada e vinculada>'
 
 def conta_da_empresa(empresa,vinculo,operador):
+    contas = getattr(settings,'MTR_SIGOR_CONTAS',{})
+    return _conferir_conta(empresa,vinculo,operador,contas.get(str(empresa.pk)) if isinstance(contas,dict) else None)
+
+
+def _conferir_conta(empresa,vinculo,operador,v):
     try:
-        v=getattr(settings,'MTR_SIGOR_CONTAS',{}).get(str(empresa.pk))
         if not isinstance(v,dict) or set(v)!={'unidade','gerador_cnpj','credencial_ref','operador_id'}: raise ValueError()
         ref=v['credencial_ref']
         if not isinstance(ref,str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',ref): raise ValueError()
@@ -27,6 +31,49 @@ def conta_da_empresa(empresa,vinculo,operador):
         if type(v['operador_id']) is not int or v['operador_id']!=operador.pk or operador.empresa_id!=empresa.pk or not operador.ativo: raise ValueError()
         return ContaServidor(empresa.pk,operador.pk,v['unidade'],v['gerador_cnpj'],ref)
     except Exception: raise ErroSeguro('CONFIGURACAO_PRIVADA_INVALIDA') from None
+
+def conta_escopo_api10(empresa, vinculo, operador, contexto):
+    """Resolve a estrutura privada. O chamador ainda precisa comprovar cada ação API10."""
+    from mtr.sigor.preparacao import metadata, pendencias
+
+    v = metadata()
+    if set(pendencias(empresa, v, operador)) - {"PERMISSOES_INDIVIDUAIS_NAO_VERIFICADAS"}:
+        raise ErroSeguro("CONFIGURACAO_PRIVADA_INVALIDA")
+    if (v["responsavel_usuario"] != operador.usuario.get_username()
+            or contexto.get("evidencia_participantes") != v["evidencia_representacao_sha256"]
+            or contexto.get("evidencia_classificacao") != v["evidencia_ambiental_sha256"]
+            or getattr(settings, "MTR_SIGOR_EXECUTOR_REFERENCIA", "") != v["executor_ref"]):
+        raise ErroSeguro("CONFIGURACAO_PRIVADA_INVALIDA")
+    candidata = {
+        "unidade": v["unidade"], "gerador_cnpj": v["cnpj_informado"],
+        "credencial_ref": v["credencial_ref"], "operador_id": operador.pk,
+    }
+    for fonte in ("MTR_SIGOR_CONTAS", "MTR_SIGOR_CONTAS_ESTATICAS"):
+        mapa = getattr(settings, fonte, {})
+        if not isinstance(mapa, dict) or (str(empresa.pk) in mapa and mapa[str(empresa.pk)] != candidata):
+            raise ErroSeguro("CONFIGURACAO_PRIVADA_INVALIDA")
+    return _conferir_conta(empresa, vinculo, operador, candidata)
+
+
+def diagnostico_fontes_api10():
+    """Exibe presença e precedência. Nunca abre o arquivo de credenciais."""
+    from mtr.sigor.preparacao import metadata
+
+    v = metadata()
+    referencia = v["credencial_ref"] if v else None
+    ref_valida = isinstance(referencia, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", referencia)
+    return {
+        "configuracao_privada_indicada": bool(os.getenv("MTR_SIGOR_CONFIGURACAO_ARQUIVO")),
+        "cadastro_privado_indicado": bool(os.getenv("MTR_SIGOR_CADASTRO_API10")),
+        "fonte_credenciais": "ARQUIVO" if os.getenv("MTR_SIGOR_CREDENCIAIS_ARQUIVO") else "VARIAVEIS_POR_REFERENCIA",
+        "referencia_privada_valida": bool(ref_valida),
+        "variaveis_por_referencia_presentes": bool(ref_valida and all(
+            referencia + sufixo in os.environ for sufixo in ("_CPF_CNPJ", "_SENHA", "_UNIDADE")
+        )),
+        "chave_api10_presente": "MTR_SIGOR_API10_CHAVE_B64" in os.environ,
+        "executor_configurado": bool(getattr(settings, "MTR_SIGOR_EXECUTOR_REFERENCIA", "")),
+    }
+
 
 def provedor_ambiente(ref):
     """Chamado apenas em runtime autorizado. O Codex nao precisa ler valores reais."""

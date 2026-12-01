@@ -108,6 +108,10 @@ class AdaptadorEmissaoSIGORBloqueado:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),SemRedirecionamento(),urllib.request.HTTPSHandler(context=contexto,debuglevel=0))
         req=urllib.request.Request(url,data=body,headers=headers,method='POST')
         http.client.HTTPConnection.debuglevel=0;http.client.HTTPSConnection.debuglevel=0
+        from mtr.sigor.habilitacao_api10 import marcar_envio
+        if not politica_escrita_permite(referencia=ref,payload_sha256=sha256(body).hexdigest()):
+            raise PermissionError('ESCRITA_SIGOR_DESABILITADA_MTR02')
+        marcar_envio()
         try:
             with opener.open(req,timeout=15) as r:
                 if r.geturl()!=url or 300<=r.status<400: raise ErroSeguro('REDIRECIONAMENTO_BLOQUEADO',status_http=r.status)

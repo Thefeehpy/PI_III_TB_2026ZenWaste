@@ -100,6 +100,8 @@ def operador_transacional(op,empresa,capacidade,*,rascunho=None):
     erro = ErroMTR('OPERADOR_NECESSARIO','A identificação ou autorização mudou; informe o responsável novamente.',403)
     if not atual or not atual.identificacao_valida or not identidade_igual:
         raise erro
+    if capacidade is None:
+        return atual
     campo_global = 'pode_autorizar' if capacidade == 'pode_preparar_intencao' else capacidade
     if getattr(atual,campo_global):
         return atual

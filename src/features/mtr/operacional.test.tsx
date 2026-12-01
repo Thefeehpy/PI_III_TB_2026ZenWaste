@@ -35,6 +35,10 @@ describe("Projeções operacionais", () => {
     expect(proximoPassoMTR(lerManifestoOperacional({ ...raw, despacho: { ...despacho, estado: "INDETERMINADA" } }))).toContain("Consulte o resultado");
     expect(proximoPassoMTR(lerManifestoOperacional({ ...raw, despacho: { ...despacho, estado: "REJEITADA" } }))).toContain("motivo da rejeição");
     const oficial = { ...raw, despacho: { ...despacho, simulado: false, emissao_oficial: true, numero_oficial: "900000000001" } };
+    const ensaio = { ...oficial, despacho: { ...oficial.despacho, homologacao_ensaio: true } };
+    const lido = lerManifestoOperacional(ensaio);
+    expect(rotuloProcessamento(lido)).toBe("HOMOLOGAÇÃO — ENSAIO · confirmação SIGOR");
+    expect(lido.despacho?.numero_oficial).toBe("900000000001");
     expect(proximoPassoMTR(lerManifestoOperacional(oficial))).toContain("Recupere o PDF");
     expect(proximoPassoMTR(lerManifestoOperacional({ ...oficial, documento: { disponivel: true, motivo: "PDF recuperado" } }))).toContain("Baixe o PDF");
   });

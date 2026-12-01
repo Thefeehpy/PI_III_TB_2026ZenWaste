@@ -11,6 +11,7 @@ export interface DespachoOperacional {
   numero_oficial: string | null; emissao_oficial: boolean; emissao_real_habilitada: boolean;
   resultado: Record<string, unknown>; historico: { id: string; acao: string; criado_em: string }[];
   payload_sha256?: string;
+  homologacao_ensaio?: boolean;
 }
 export interface PreparacaoControlada {
   estado: string; unidade_proposta: number | null; unidade_vinculada: number | null;
@@ -54,6 +55,8 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
     if(d.payload_sha256!==undefined && (typeof d.payload_sha256!=="string" || !/^[0-9a-f]{64}$/.test(d.payload_sha256)))throw contrato();
     if (typeof d.simulado !== "boolean" || typeof d.emissao_oficial !== "boolean" || typeof d.emissao_real_habilitada !== "boolean" || !Number.isSafeInteger(d.tentativas) || Number(d.tentativas) > 1 || Number(d.tentativas) < 0) throw contrato();
     if(d.emissao_real_habilitada && (d.simulado || d.estado!=="PREPARADA" || d.tentativas!==0))throw contrato();
+    if (d.homologacao_ensaio !== undefined && typeof d.homologacao_ensaio !== "boolean") throw contrato();
+    if (d.homologacao_ensaio && (d.simulado || v.frete_id !== null)) throw contrato();
     if (d.simulado && (d.numero_oficial !== null || d.emissao_oficial)) throw contrato();
     if (!d.simulado && d.emissao_oficial && (d.estado !== "CONFIRMADA" || typeof d.numero_oficial !== "string" || !/^\d{1,32}$/.test(d.numero_oficial))) throw contrato();
     if (!d.emissao_oficial && d.numero_oficial !== null) throw contrato();
@@ -121,7 +124,10 @@ export function rotuloProcessamento(r: ManifestoOperacional): string {
   const d = r.despacho;
   if (d?.estado === "INDETERMINADA") return "Indeterminado · novo envio bloqueado";
   if (d?.estado === "EM_DESPACHO") return "Em processamento";
-  if (d?.estado === "CONFIRMADA") return d.simulado ? "Simulação confirmada · sem emissão oficial" : d.emissao_oficial ? "Emitido e confirmado" : "Confirmação pendente de evidência";
+  if (d?.estado === "CONFIRMADA") {
+    if (d.homologacao_ensaio && d.emissao_oficial) return "HOMOLOGAÇÃO — ENSAIO · confirmação SIGOR";
+    return d.simulado ? "Simulação confirmada · sem emissão oficial" : d.emissao_oficial ? "Emitido e confirmado" : "Confirmação pendente de evidência";
+  }
   if (d?.estado === "REJEITADA") return d.simulado ? "Rejeição simulada" : "Rejeitado";
   if (d) return d.simulado ? "Preparado para simulação" : "Aguardando autorização específica";
   return r.revisao ? "Revisão aprovada" : "Rascunho · pendente de dados/revisão";

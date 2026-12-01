@@ -7,6 +7,7 @@ export interface ItemPainelMTR {
   compradora: string | null; transportadora: string | null;
   situacao: "aguardando_pagamento" | "aguardando_emissao" | "rascunho" | "processado";
   processamento: string; simulado: boolean; emissao_oficial: boolean; pode_excluir: boolean; atualizado_em: string;
+  homologacao_ensaio?: boolean;
 }
 export interface PainelMTR {
   resultados: ItemPainelMTR[];
@@ -17,6 +18,12 @@ export interface ConsultaPainelMTR { secao: SecaoMTR; pagina: number; busca: str
 export function rotuloItemMTR(item: ItemPainelMTR): string {
   if (item.situacao === "aguardando_pagamento") return "Aguardando pagamento";
   if (item.situacao === "aguardando_emissao") return "Aguardando emissão do MTR";
+  if (item.homologacao_ensaio) {
+    if (item.emissao_oficial) return "HOMOLOGAÇÃO — ENSAIO · confirmado";
+    if (item.processamento === "INDETERMINADA") return "HOMOLOGAÇÃO — ENSAIO · resultado incerto";
+    if (item.processamento === "REJEITADA") return "HOMOLOGAÇÃO — ENSAIO · rejeitado";
+    return "HOMOLOGAÇÃO — ENSAIO";
+  }
   if (item.emissao_oficial) return "MTR emitido";
   if (item.simulado && item.processamento === "CONFIRMADA") return "Simulação concluída";
   return ({ RASCUNHO: "Rascunho", APROVADO: "Revisão aprovada", PREPARADA: item.simulado ? "Simulação preparada" : "Aguardando autorização",
@@ -30,6 +37,8 @@ export async function consultarPainelMTR(consulta: ConsultaPainelMTR, signal?: A
     || ![raw.paginacao.total, ...Object.values(raw.contagens)].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("Não foi possível conferir a fila de MTRs.");
   for (const item of raw.resultados) {
     if (typeof item.id !== "string" || typeof item.referencia !== "string" || typeof item.pode_excluir !== "boolean"
+      || (item.homologacao_ensaio !== undefined && typeof item.homologacao_ensaio !== "boolean")
+      || (item.homologacao_ensaio && (item.frete_id !== null || item.simulado))
       || !["aguardando_pagamento", "aguardando_emissao", "rascunho", "processado"].includes(item.situacao)
       || (item.pode_excluir && (item.frete_id !== null || !item.rascunho_id || !Number.isSafeInteger(item.versao)
         || item.situacao !== "rascunho" || item.emissao_oficial))) throw new Error("Registro MTR incompatível. Atualize a consulta.");

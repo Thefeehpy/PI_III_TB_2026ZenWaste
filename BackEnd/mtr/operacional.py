@@ -192,7 +192,23 @@ def detalhe(r):
 
 def solicitar_emissao(empresa,id,op):
     from mtr.sigor.despacho import obter
-    d=obter(empresa,id,True);op=s.operador_transacional(op,empresa,'pode_autorizar')
+    from mtr.sigor.habilitacao_api10 import restrita, escopo_solicitacao, negar
+    d=obter(empresa,id,True)
+    if restrita(d):
+        op=s.operador_transacional(op,empresa,None)
+        if d.estado!='PREPARADA' or d.tentativas:
+            raise negar('INTENCAO_API10_DIVERGENTE')
+        scope=escopo_solicitacao(d,op)
+        from mtr.sigor.despacho import conferir
+        conferir(d,empresa)
+        registro,_=SolicitacaoEmissaoSIGOR.objects.get_or_create(
+            despacho=d, defaults={'operador':op,'escopo':scope,'resumo':s.hash_dados(scope)}
+        )
+        if registro.operador_id!=op.pk or registro.escopo!=scope or registro.resumo!=s.hash_dados(scope):
+            raise negar('SOLICITACAO_API10_DIVERGENTE')
+        return {'id':str(registro.pk),'escopo':registro.escopo,'estado':'AGUARDANDO_AUTORIZACAO_ESPECIFICA',
+                'concedida':False,'emissao_real_habilitada':False},201
+    op=s.operador_transacional(op,empresa,'pode_autorizar')
     if d.simulado:raise s.ErroMTR('INTENCAO_SIMULADA','Simulação não pode receber autorização de emissão real.',422)
     if d.estado!='PREPARADA' or d.tentativas:raise s.ErroMTR('TENTATIVA_EXISTENTE','Não criar autorização ou referência para contornar resultado indeterminado.')
     from mtr.sigor.despacho import conferir

@@ -44,6 +44,7 @@ def cargas_pendentes(empresa):
 
 
 def _resumo(r):
+    from mtr.sigor.despacho import ensaio_homologacao
     d = getattr(r, "despachosigor", None)
     f = r.frete
     pode_excluir = bool(not f and r.estado == "RASCUNHO" and not (r.tem_revisao or r.tem_revisao_ambiental or r.tem_despacho or r.tem_intencao))
@@ -57,6 +58,7 @@ def _resumo(r):
         "transportadora": f.transportadora.razao_social if f and f.transportadora else None,
         "situacao": "rascunho" if pode_excluir else "processado",
         "processamento": d.estado if d else r.estado,
+        **({"homologacao_ensaio": True} if ensaio_homologacao(r) and not (d and d.simulado) else {}),
         "simulado": bool(d and d.simulado), "emissao_oficial": bool(d and not d.simulado and d.estado == "CONFIRMADA"),
         "pode_excluir": pode_excluir,
         "atualizado_em": r.atualizado_em.isoformat(),

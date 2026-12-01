@@ -32,6 +32,8 @@ it("simulação concluída mantém a carga paga aguardando emissão oficial", ()
   expect(rotuloItemMTR({ ...carga, simulado: true, processamento: "CONFIRMADA" })).toBe("Aguardando emissão do MTR");
   expect(rotuloItemMTR({ ...rascunho, situacao: "processado", simulado: true, processamento: "CONFIRMADA" })).toBe("Simulação concluída");
   expect(rotuloItemMTR({ ...rascunho, situacao: "processado", emissao_oficial: true, processamento: "CONFIRMADA" })).toBe("MTR emitido");
+  expect(rotuloItemMTR({ ...rascunho, situacao: "processado", emissao_oficial: true, processamento: "CONFIRMADA",
+    homologacao_ensaio: true })).toBe("HOMOLOGAÇÃO — ENSAIO · confirmado");
 });
 
 it("distingue frete acordado não pago de carga paga aguardando emissão", async () => {
