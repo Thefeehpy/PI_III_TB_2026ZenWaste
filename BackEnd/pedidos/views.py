@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.db import transaction
 from rest_framework import status as codigos_http
 from rest_framework.response import Response
 
@@ -104,12 +105,16 @@ class VisaoAPIPedidos(VisaoAPIZenWaste):
             return erro
         serializador = SerializadorCriacaoPedido(data=requisicao.data)
         serializador.is_valid(raise_exception=True)
-        pedido = criar_pedido(
-            empresa,
-            serializador.validated_data,
-            requisicao.headers.get("Idempotency-Key"),
-        )
-        return Response(serializar_pedido(pedido), status=codigos_http.HTTP_201_CREATED)
+        # A resposta faz consultas adicionais (frete e MTR). Se elas falharem,
+        # desfazemos o pedido e suas reservas para não deixá-lo oculto ao comprador.
+        with transaction.atomic():
+            pedido = criar_pedido(
+                empresa,
+                serializador.validated_data,
+                requisicao.headers.get("Idempotency-Key"),
+            )
+            resultado = serializar_pedido(pedido)
+        return Response(resultado, status=codigos_http.HTTP_201_CREATED)
 
 
 class VisaoAPIDetalhePedido(VisaoAPIZenWaste):

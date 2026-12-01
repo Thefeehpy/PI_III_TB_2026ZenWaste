@@ -36,6 +36,7 @@ const CheckoutPix = lazy(() => import("./pages/CheckoutPix"));
 const OrderDetails = lazy(() => import("./pages/OrderDetails"));
 const Orders = lazy(() => import("./pages/Orders"));
 const RelatorioESG = lazy(() => import("./pages/RelatorioESG"));
+const Notificacoes = lazy(() => import("./pages/Notificacoes"));
 
 const queryClient = new QueryClient();
 
@@ -84,6 +85,7 @@ const App = () => (
                       <Route index element={<Dashboard />} />
                       <Route path="inventory" element={<Inventory />} />
                       <Route path="reservations" element={<Reservations />} />
+                      <Route path="notifications" element={<Suspense fallback={<PaymentLoading />}><Notificacoes /></Suspense>} />
                       <Route path="ads" element={<MyAds />} />
                       <Route path="freight-audit" element={<FreightAudit />} />
                       <Route path="mtr" element={<PaginaMTR />} />
