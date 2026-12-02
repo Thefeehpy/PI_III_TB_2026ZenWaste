@@ -14,7 +14,10 @@ export interface PainelMTR {
   contagens: { aguardando_pagamento: number; aguardando_emissao: number; rascunhos: number; historico: number };
   paginacao: { pagina: number; tamanho_pagina: number; total: number; total_paginas: number };
 }
-export interface ConsultaPainelMTR { secao: SecaoMTR; pagina: number; busca: string }
+export interface ConsultaPainelMTR {
+  secao: SecaoMTR; pagina: number; busca: string;
+  operacao?: string; situacao?: string; de?: string; ate?: string;
+}
 export function rotuloItemMTR(item: ItemPainelMTR): string {
   if (item.situacao === "aguardando_pagamento") return "Aguardando pagamento";
   if (item.situacao === "aguardando_emissao") return "Aguardando emissão do MTR";
@@ -31,6 +34,10 @@ export function rotuloItemMTR(item: ItemPainelMTR): string {
 }
 export async function consultarPainelMTR(consulta: ConsultaPainelMTR, signal?: AbortSignal): Promise<PainelMTR> {
   const params = new URLSearchParams({ secao: consulta.secao, pagina: String(consulta.pagina), busca: consulta.busca });
+  for (const filtro of ["operacao", "situacao", "de", "ate"] as const) {
+    const valor = consulta[filtro];
+    if (valor) params.set(filtro, valor);
+  }
   const raw = await requisitar<PainelMTR>(`/mtr/painel/?${params}`, { signal });
   if (!raw || !Array.isArray(raw.resultados) || !raw.paginacao || !raw.contagens
     || ![raw.paginacao.pagina, raw.paginacao.total_paginas, raw.paginacao.tamanho_pagina].every(n => Number.isSafeInteger(n) && n >= 1)

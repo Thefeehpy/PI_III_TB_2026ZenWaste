@@ -9,7 +9,7 @@ export interface ContextoOperacional {
 export interface DespachoOperacional {
   id: string; referencia: string; estado: string; simulado: boolean; tentativas: number;
   numero_oficial: string | null; emissao_oficial: boolean; emissao_real_habilitada: boolean;
-  resultado: Record<string, unknown>; historico: { id: string; acao: string; criado_em: string }[];
+  resultado: Record<string, unknown>; historico: { id: string; acao: string; criado_em: string; detalhes?: { estado?: string } }[];
   payload_sha256?: string;
   homologacao_ensaio?: boolean;
 }
@@ -32,7 +32,7 @@ export interface ManifestoOperacional {
   empresa: { id: number; cnpj: string; razao_social: string }; versao: number; estado: string;
   dados: DadosAmbientais; contexto: ContextoOperacional; criado_em: string;
   revisao: { id: string; resumo: string; responsavel: string; responsavel_matricula?: string; tipo_identificacao?: string } | null; despacho: DespachoOperacional | null;
-  eventos: { id: string; acao: string; criado_em: string; detalhes?: { responsavel?: { nome: string; matricula?: string } } }[];
+  eventos: { id: string; acao: string; criado_em: string; detalhes?: { estado?: string; responsavel?: { nome: string; matricula?: string } } }[];
   documento: { disponivel: boolean; motivo: string; consulta?: "PENDENTE" | "CONFERIDA" | "INCONCLUSIVA" }; emissao_real_habilitada: boolean;
 }
 const contrato = () => new Error("Resposta MTR incompatível. Consulte o comando original antes de criar outra intenção.");

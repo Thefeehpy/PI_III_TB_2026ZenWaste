@@ -5,6 +5,7 @@ import { lerManifestoOperacional, operacionalMTR, rotuloProcessamento } from "./
 import { ErroApi } from "@/services/cliente-http";
 import { resultadoIncerto, servicoMTR } from "./servico";
 import { proximoPassoMTR } from "./proximo-passo";
+import { estadoRecebimentoMTR } from "./CicloManifestoMTR";
 
 const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO", frete_id: null, empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa FICTÍCIA" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-11-16T12:00:00Z", dados: { gerador_cnpj: "00000000000001" }, contexto: { dados_simulados: true, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false }, revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Documento não recuperado." }, emissao_real_habilitada: false };
 const despacho = { id: "d1", referencia: "ZWM2-REFERENCIA-DE-TESTE", estado: "CONFIRMADA", simulado: true, tentativas: 1, numero_oficial: null, emissao_oficial: false, emissao_real_habilitada: false, resultado: { codigo: "API10_CONFIRMADA" }, historico: [] };
@@ -45,6 +46,14 @@ describe("Projeções operacionais", () => {
     expect(() => lerManifestoOperacional({ ...ensaio, documento: { ...doc, consulta: ["CONFERIDA"] } })).toThrow();
     expect(proximoPassoMTR(lerManifestoOperacional(oficial))).toContain("Recupere o PDF");
     expect(proximoPassoMTR(lerManifestoOperacional({ ...oficial, documento: { disponivel: true, motivo: "PDF recuperado" } }))).toContain("Baixe o PDF");
+  });
+  it("distingue tentativa inconclusiva de recebimento ambiental confirmado", () => {
+    const confirmado = { ...despacho, simulado: false, emissao_oficial: true, homologacao_ensaio: true, numero_oficial: "900000000001" };
+    const tentativa = { id: "t", acao: "API14_ENSAIO_TENTATIVA", criado_em: raw.criado_em };
+    const resposta = { id: "f", acao: "API14_ENSAIO_RESULTADO", criado_em: raw.criado_em, detalhes: { estado: "recebido" } };
+    expect(estadoRecebimentoMTR(lerManifestoOperacional({ ...raw, despacho: confirmado }))).toContain("pendente");
+    expect(estadoRecebimentoMTR(lerManifestoOperacional({ ...raw, despacho: { ...confirmado, historico: [tentativa] } }))).toContain("inconclusivo");
+    expect(estadoRecebimentoMTR(lerManifestoOperacional({ ...raw, despacho: { ...confirmado, historico: [tentativa, resposta] } }))).toContain("confirmado em homologação");
   });
   it("recusa PDF improvisado e dados aninhados", () => {
     expect(() => lerManifestoOperacional({ ...raw, documento: { disponivel: true, url: "historico.pdf" } })).toThrow();
