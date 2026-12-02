@@ -63,7 +63,7 @@ class ClienteDocumentosHomologacao:
             raise ErroSeguro("RESPOSTA_INCOMPATIVEL")
         return raw
 
-    def receber(self, numero, payload):
+    def receber(self, numero, payload, *, conferir_residuo=False):
         try:
             data = json_estrito(self._enviar("receber", numero, payload).decode("utf-8-sig"))
             if data.get("erro") is not False or len(data["objetoResposta"]) != 1:
@@ -76,6 +76,8 @@ class ClienteDocumentosHomologacao:
             if len(recebidos) != len(esperado["listaManifestoResiduo"]):
                 return "indeterminado"
             for recebido, enviado in zip(recebidos, esperado["listaManifestoResiduo"]):
+                if conferir_residuo and recebido.get("resCodigoIbama") != enviado["resCodigoIbama"]:
+                    return "indeterminado"
                 if recebido.get("restResponseValido") is not True:
                     return "indeterminado"
                 if any(Decimal(str(recebido.get(k))) != Decimal(str(enviado[k])) for k in ("marQuantidade", "marQuantidadeRecebida")):
