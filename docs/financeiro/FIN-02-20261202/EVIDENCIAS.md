@@ -70,7 +70,7 @@ cluster de teste na porta/usuário definidos na configuração própria da suít
   incluindo **44 cenários FIN-02**, os 48 testes dos contratos FIN-01, pedidos,
   estoque, anúncios, comércio e mercado. A rota legada corrigida passou.
   Fretes, MTR e ESG passaram na rodada ampla e não tiveram fonte alterada.
-  A união das duas rodadas contém 625 testes distintos aprovados; não são 855 testes distintos.
+  As rodadas têm testes em comum; suas contagens não devem ser somadas.
 - `git diff --cached --check`: aprovado; diff restrito aos caminhos da claim,
   sem dependências novas, dados reais ou configuração principal.
 - Contexto sincronizado por fast-forward em `1882b7c`; `check_context.py` aprovado;
