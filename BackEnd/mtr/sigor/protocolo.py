@@ -68,7 +68,20 @@ def manifesto_consulta(resposta, *, lista_unitaria=False):
     return manifesto if isinstance(manifesto, dict) else None
 
 
-def interpretar_consulta(resposta, payload, gerador, *, lista_unitaria=False):
+def massa_consulta_equivalente(unidade, quantidade, esperado):
+    # Códigos de massa no catálogo SIGOR HML e fator exato em quilogramas.
+    fatores = {2: 1, 3: 1000}
+    unidade_esperada = esperado["uniCodigo"]
+    if type(unidade) is not int or {unidade, unidade_esperada} != fatores.keys():
+        return False
+    quantidades = [str(quantidade), str(esperado["marQuantidade"])]
+    if not all(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,12})?", q) for q in quantidades):
+        return False
+    recebida, enviada = map(Decimal, quantidades)
+    return recebida > 0 and recebida * fatores[unidade] == enviada * fatores[unidade_esperada]
+
+
+def interpretar_consulta(resposta, payload, gerador, *, lista_unitaria=False, equivalencia_massa=False):
     try:
         m = manifesto_consulta(resposta, lista_unitaria=lista_unitaria)
         if m is None:
@@ -85,10 +98,17 @@ def interpretar_consulta(resposta, payload, gerador, *, lista_unitaria=False):
         itens=m.get('listaManifestoResiduo')
         if not isinstance(itens,list) or len(itens)!=1: return incerto('CONSULTA_ITEM_INCOMPATIVEL')
         r=itens[0]; e=esperado['listaManifestoResiduos'][0]
-        for campo,chave in [('residuo','resCodigoIbama'),('unidade','uniCodigo'),('tratamento','traCodigo'),('tipoEstado','tieCodigo'),('tipoAcondicionamento','tiaCodigo'),('classe','claCodigo')]:
+        for campo,chave in [('residuo','resCodigoIbama'),('tratamento','traCodigo'),('tipoEstado','tieCodigo'),('tipoAcondicionamento','tiaCodigo'),('classe','claCodigo')]:
             v=r.get(campo)
             if not isinstance(v,dict) or v.get(chave)!=e[chave] or type(v.get(chave)) is not type(e[chave]): return incerto('CONSULTA_ITEM_DIVERGENTE')
-        if not mesmo_numero(r.get('marQuantidade'),e['marQuantidade']): return incerto('CONSULTA_QUANTIDADE_DIVERGENTE')
+        unidade = r.get("unidade")
+        codigo_unidade = unidade.get("uniCodigo") if isinstance(unidade, dict) else None
+        quantidade = r.get("marQuantidade")
+        if type(codigo_unidade) is not type(e["uniCodigo"]) or codigo_unidade != e["uniCodigo"]:
+            if not equivalencia_massa or not massa_consulta_equivalente(codigo_unidade, quantidade, e):
+                return incerto("CONSULTA_ITEM_DIVERGENTE")
+        elif not mesmo_numero(quantidade, e["marQuantidade"]):
+            return incerto("CONSULTA_QUANTIDADE_DIVERGENTE")
         return ResultadoSIGOR('CONFIRMADA','API20_CORRESPONDENCIA_ENCONTRADA',nacional,estadual)
     except Exception: return incerto('CONSULTA_INCONCLUSIVA')
 

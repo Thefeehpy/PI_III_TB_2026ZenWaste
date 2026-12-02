@@ -137,7 +137,10 @@ def _consultar(d, conta, nacional):
     try:
         cliente.autenticar()
         resposta = cliente.consultar_referencia(ConsultaReferencia(conta.unidade, d.referencia))
-        resultado = interpretar_consulta(resposta, validar_wire(d.payload_wire), d.revisao.snapshot["vinculos"]["GERADOR"], lista_unitaria=True)
+        resultado = interpretar_consulta(
+            resposta, validar_wire(d.payload_wire), d.revisao.snapshot["vinculos"]["GERADOR"],
+            lista_unitaria=True, equivalencia_massa=True,
+        )
         if resultado.estado != "CONFIRMADA":
             return resultado.codigo
         if resultado.numero_nacional != nacional:

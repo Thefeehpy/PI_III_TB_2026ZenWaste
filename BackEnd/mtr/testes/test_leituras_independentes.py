@@ -136,6 +136,27 @@ class TesteLeiturasIndependentes(TransactionTestCase):
         self.d.refresh_from_db()
         self.assertEqual((self.d.estado, self.d.tentativas), ("CONFIRMADA", 1))
 
+    def test_api20_normaliza_apenas_conversao_exata_de_massa_no_ensaio(self):
+        from mtr.sigor.protocolo import interpretar_consulta
+
+        gerador = self.d.revisao.snapshot["vinculos"]["GERADOR"]
+        payload = leituras.validar_wire(self.d.payload_wire)
+        payload[0]["listaManifestoResiduos"][0].update(uniCodigo=2, marQuantidade=1)
+        original = TransporteDespachoSimulado().consultar(json.dumps(payload, default=str), None, gerador)._json()
+        manifesto = original["objetoResposta"]
+        item = manifesto["listaManifestoResiduo"][0]
+
+        def interpretar(unidade, quantidade, *, ensaio):
+            item.update(unidade={"uniCodigo": unidade}, marQuantidade=quantidade)
+            resposta = RespostaPrivada(200, "application/json", json.dumps(original, default=str).encode())
+            return interpretar_consulta(resposta, payload, gerador, equivalencia_massa=ensaio).estado
+
+        self.assertEqual(interpretar(3, "0.0010", ensaio=True), "CONFIRMADA")
+        self.assertEqual(interpretar(3, "0.0010", ensaio=False), "INDETERMINADA")
+        self.assertEqual(interpretar(3, "0.0011", ensaio=True), "INDETERMINADA")
+        self.assertEqual(interpretar(21, "0.0010", ensaio=True), "INDETERMINADA")
+        self.assertEqual(interpretar("3", "0.0010", ensaio=True), "INDETERMINADA")
+
     def test_rede_nao_habilitada_sem_frase_e_sem_operacao_correspondente(self):
         with patch.object(leituras.ClienteDocumentosHomologacao, "baixar_pdf") as cliente:
             with self.assertRaises(ErroMTR):
