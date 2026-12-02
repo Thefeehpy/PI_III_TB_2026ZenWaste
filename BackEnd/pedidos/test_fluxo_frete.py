@@ -295,6 +295,54 @@ class TestesCompraComFrete(CenarioFretes, TestCase):
             self.assertEqual(resposta.status_code,422,resposta.data)
             governo.assert_not_called()
 
+    def test_jornada_comercial_e_ambiental_isolada_com_transporte_falso(self):
+        from hashlib import sha256
+        import json
+
+        from mtr.models import DocumentoHomologacaoMTR
+        from mtr.sigor.documentos import ClienteDocumentosHomologacao
+
+        frete, rascunho, dados, conta, token, _, _ = self.recebimento_ambiental_preparado()
+        frete.refresh_from_db()
+        self.assertTrue(frete.recebimento_confirmado)
+        self.assertEqual(frete.pedido.situacao, "paid")
+        self.assertEqual(frete.transportadora_id, self.transportadora.pk)
+        self.assertIsNotNone(rascunho.frete_id)
+        self.assertEqual(rascunho.frete_id, frete.pk)
+
+        pdf = b"%PDF-1.7\nDOCUMENTO SINTETICO TESTE\n%%EOF"
+        doc = DocumentoHomologacaoMTR.objects.create(rascunho=rascunho, pdf=pdf, pdf_sha256=sha256(pdf).hexdigest())
+        rota = f"/api/mtr/fretes/{frete.pk}/documento/"
+        for parte in (self.vendedora, self.compradora, self.transportadora):
+            self.assertEqual(self.cliente(parte).get(rota).content, pdf)
+        self.assertEqual(self.cliente(self.terceira).get(rota).status_code, 404)
+
+        def devolver(_, operacao, numero, payload):
+            self.assertEqual(operacao, "receber")
+            self.assertEqual(numero, payload[0]["manNumero"])
+            manifesto = {**payload[0], "restResponseValido": True, "erroNacional": False}
+            manifesto["listaManifestoResiduo"] = [
+                {**payload[0]["listaManifestoResiduo"][0], "restResponseValido": True},
+            ]
+            return json.dumps({"erro": False, "objetoResposta": [manifesto]}).encode()
+
+        chave = uuid4()
+        with self.settings(MTR_SIGOR_DOCUMENTOS_REDE_AUTORIZADA=True, MTR_SIGOR_CONTAS_RECEBIMENTO=conta), patch.object(
+            ClienteDocumentosHomologacao, "_enviar", autospec=True, side_effect=devolver
+        ) as governo:
+            self.assertEqual(self.enviar_baixa_ambiental(frete, dados, token, str(chave)).data["estado"], "recebido")
+            self.assertEqual(self.enviar_baixa_ambiental(frete, dados, token, str(chave)).data["estado"], "recebido")
+            governo.assert_called_once()
+
+        doc.refresh_from_db()
+        self.assertEqual(doc.recebimento_estado, "recebido")
+        self.assertEqual(bytes(doc.pdf), pdf)
+        frete.refresh_from_db()
+        self.assertTrue(frete.recebimento_confirmado)
+        self.assertEqual(frete.pedido.situacao, "paid")
+        self.produto.refresh_from_db()
+        self.assertEqual(self.produto.quantidade, Decimal("98"))
+
     @override_settings(DEBUG=False)
     def test_novo_fluxo_bloqueado_fora_da_homologacao(self):
         self.comprar(codigo=409)
