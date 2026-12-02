@@ -18,7 +18,7 @@ from mtr.sigor.documentos import ClienteDocumentosHomologacao
 from mtr.sigor.emissao_controlada import validar_wire
 from mtr.sigor.leitura import ClienteSIGORLeitura, ConsultaReferencia, TransporteHTTPSHomologacao
 from mtr.sigor.privacidade import ErroSeguro
-from mtr.sigor.protocolo import interpretar_consulta
+from mtr.sigor.protocolo import interpretar_consulta, manifesto_consulta
 
 PDF_VALIDADO = "API11_PDF_ENSAIO_VALIDADO"
 CONSULTA_CONFERIDA = "API20_ENSAIO_CONFERIDO"
@@ -137,14 +137,14 @@ def _consultar(d, conta, nacional):
     try:
         cliente.autenticar()
         resposta = cliente.consultar_referencia(ConsultaReferencia(conta.unidade, d.referencia))
-        resultado = interpretar_consulta(resposta, validar_wire(d.payload_wire), d.revisao.snapshot["vinculos"]["GERADOR"])
+        resultado = interpretar_consulta(resposta, validar_wire(d.payload_wire), d.revisao.snapshot["vinculos"]["GERADOR"], lista_unitaria=True)
         if resultado.estado != "CONFIRMADA":
             return resultado.codigo
         if resultado.numero_nacional != nacional:
             return "CONSULTA_NUMERO_DIVERGENTE"
         if d.resultado.get("numero_estadual") and resultado.numero_estadual != d.resultado["numero_estadual"]:
             return "CONSULTA_NUMERO_DIVERGENTE"
-        m = resposta._json()["objetoResposta"]
+        m = manifesto_consulta(resposta, lista_unitaria=True)
         if any(chave in m and m[chave] is not None and m[chave] != d.referencia
                for chave in ("seuCodigo", "manSeuCodigo")):
             return "CONSULTA_REFERENCIA_DIVERGENTE"

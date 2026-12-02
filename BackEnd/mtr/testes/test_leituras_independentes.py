@@ -124,10 +124,14 @@ class TesteLeiturasIndependentes(TransactionTestCase):
         ):
             self.assertEqual(self.executar("consulta")["codigo"], "CONSULTA_NUMERO_DIVERGENTE")
             self.assertEqual(leituras.projecao(self.d)["consulta"], "INCONCLUSIVA")
-            resposta = original
+            resposta = {**original, "objetoResposta": [resultado, resultado]}
+            self.assertEqual(self.executar("consulta")["estado"], "INCONCLUSIVA")
+            resposta = {**original, "objetoResposta": [{**resultado, "seuCodigo": "OUTRA-REFERENCIA"}]}
+            self.assertEqual(self.executar("consulta")["codigo"], "CONSULTA_REFERENCIA_DIVERGENTE")
+            resposta = {**original, "objetoResposta": [{**resultado, "seuCodigo": self.d.referencia}]}
             self.assertEqual(self.executar("consulta")["estado"], "CONFERIDA")
             self.assertTrue(self.executar("consulta")["reutilizado"])
-        self.assertEqual(chamadas, [Operacao.AUTENTICAR, Operacao.CONSULTAR_REFERENCIA]*2)
+        self.assertEqual(chamadas, [Operacao.AUTENTICAR, Operacao.CONSULTAR_REFERENCIA]*4)
         self.assertEqual(leituras.projecao(self.d)["consulta"], "CONFERIDA")
         self.d.refresh_from_db()
         self.assertEqual((self.d.estado, self.d.tentativas), ("CONFIRMADA", 1))

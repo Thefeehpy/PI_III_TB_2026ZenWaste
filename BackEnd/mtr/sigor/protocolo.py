@@ -58,11 +58,22 @@ def interpretar_emissao(resposta,payload,gerador=None):
         return incerto('RETORNO_PARCIAL_OU_INCONSISTENTE',validacoes=flags,**numeros)
     except Exception: return incerto('RESPOSTA_API10_INVALIDA')
 
-def interpretar_consulta(resposta,payload,gerador):
+def manifesto_consulta(resposta, *, lista_unitaria=False):
+    data = resposta._json()
+    if not isinstance(data, dict) or data.get("erro") is not False:
+        return None
+    manifesto = data.get("objetoResposta")
+    if lista_unitaria and isinstance(manifesto, list):
+        manifesto = manifesto[0] if len(manifesto) == 1 else None
+    return manifesto if isinstance(manifesto, dict) else None
+
+
+def interpretar_consulta(resposta, payload, gerador, *, lista_unitaria=False):
     try:
-        data=resposta._json()
-        if not isinstance(data,dict) or data.get('erro') is not False or not isinstance(data.get('objetoResposta'),dict): return incerto('CONSULTA_INCONCLUSIVA')
-        m=data['objetoResposta']; esperado=payload[0]
+        m = manifesto_consulta(resposta, lista_unitaria=lista_unitaria)
+        if m is None:
+            return incerto('CONSULTA_INCONCLUSIVA')
+        esperado = payload[0]
         nacional=numero(m.get('manNumero')); estadual=numero(m.get('manNumeroEstadual'))
         if not nacional and not estadual: return incerto('CONSULTA_SEM_NUMERO')
         if m.get('manResponsavel')!=esperado['nomeResponsavel']: return incerto('CONSULTA_RESPONSAVEL_DIVERGENTE')

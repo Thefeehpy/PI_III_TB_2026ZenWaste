@@ -1,4 +1,4 @@
-﻿# MTR-HOM-03 — PDF e consulta no ensaio SIGOR HML
+# MTR-HOM-03 — PDF e consulta no ensaio SIGOR HML
 
 O fluxo atende uma intenção independente do perfil de ensaio com emissão confirmada e uma única tentativa registrada. Ele usa a conta HML do snapshot e exige operador individual ativo, vínculo empresarial, unidade e correspondência com a autorização assinada que originou a emissão. O manifesto continua identificado como **HOMOLOGAÇÃO — ENSAIO**, com origem e aptidão simuladas.
 
@@ -22,7 +22,7 @@ python manage.py mtr_leitura_ensaio consulta --empresa <id> --intencao <uuid> --
 
 A API11 verifica a assinatura PDF, o fim de arquivo e a posição da referência cruzada. O documento validado fica na pasta privada `mtr-hom-03-documentos`, ao lado do cadastro privado e fora do repositório. A pasta privada deve restringir acesso ao usuário do runtime. O evento registra a identidade do manifesto, o SHA-256 e o tamanho. O download na interface depende de sessão individual do operador original, empresa e validação local do arquivo. O comando de recuperação roda no terminal e a interface usa apenas o arquivo local. Após cada operação, use **Atualizar resultado e histórico** no painel.
 
-A API20 usa a referência original e confirma a identidade do manifesto por número, partes e itens do payload. O painel apresenta a consulta como pendente, conferida ou inconclusiva. O histórico armazena somente códigos sanitizados, a identidade da leitura e a dos responsáveis. Um retorno incompatível conserva o estado da emissão original.
+A API20 usa a referência original e confirma a identidade do manifesto por número, partes e itens do payload. O HML retornou uma lista de um manifesto no envelope. O fluxo independente aceita essa forma e compara a referência devolvida quando presente. Listas com múltiplos registros são inconclusivas. O painel apresenta a consulta como pendente, conferida ou inconclusiva. O histórico armazena somente códigos sanitizados, a identidade da leitura e a dos responsáveis. Um retorno incompatível conserva o estado da emissão original.
 
 ## Validação
 
