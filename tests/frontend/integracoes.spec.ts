@@ -53,11 +53,11 @@ test("reservas exibem a compradora e o pedido registrados pela API", async ({ pa
   await expect(page.getByText("Observação da negociação", { exact: true })).toBeVisible();
 });
 
-test("a bolsa informa indisponibilidade em vez de substituir a API por preços simulados", async ({ page }) => {
+test("a inteligencia informa indisponibilidade sem ativar demonstracao", async ({ page }) => {
   await prepararApi(page);
-  await page.route("**/api/market/prices/", (rota) => rota.fulfill({ status: 503, json: { message: "Bolsa indisponível." } }));
+  await page.route("**/api/market/intelligence/**", (rota) => rota.fulfill({ status: 503, json: { codigo: "CONSULTA_INDISPONIVEL" } }));
   await page.goto("/market-intelligence");
-  await expect(page.getByRole("alert")).toContainText("Bolsa indisponível.");
+  await expect(page.getByRole("alert")).toContainText("Não foi possível consultar os indicadores");
   await expect(page.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
   await expect(page.getByText("R$ 2,80", { exact: true })).toHaveCount(0);
 });
