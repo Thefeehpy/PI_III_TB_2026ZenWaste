@@ -7,7 +7,7 @@ comprometem saldo; metas de captacao legadas representam somente demanda.
 
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 
@@ -25,8 +25,8 @@ def quantidade_comprometida(
     pedidos = Pedido.objects.filter(
         anuncio__produto_id=id_produto,
         situacao__in=(Pedido.Situacao.AGUARDANDO_PAGAMENTO, Pedido.Situacao.PENDENTE),
-        reserva_expira_em__gt=agora,
-    )
+        material_cumprido=False,
+    ).filter(Q(reserva_expira_em__gt=agora) | Q(financeiro_versao=2, reserva_financeira_protegida=True))
     if id_anuncio is not None:
         pedidos = pedidos.filter(anuncio_id=id_anuncio)
     if id_pedido_excluido is not None:
