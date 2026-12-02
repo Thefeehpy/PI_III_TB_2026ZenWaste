@@ -93,17 +93,20 @@ def validar_condicoes_comerciais(pedido):
         raise ErroFIN02("PRECONDICAO_COMERCIAL_INVALIDA") from None
 
 
-def criar_intencao(pedido_id, empresa, chave, *, modo="MOCK", finalidade="material"):
+def criar_intencao(pedido_id, empresa, chave, *, modo="MOCK", finalidade="material", adapter=None):
     try:
-        return _criar_intencao(pedido_id, empresa, chave, modo=modo, finalidade=finalidade)
+        return _criar_intencao(pedido_id, empresa, chave, modo=modo, finalidade=finalidade, adapter=adapter)
     except IntegrityError:
         raise ErroFIN02("CHAVE_OU_RECURSO_JA_RESERVADO") from None
 
 
-def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade):
-    validar_modo(modo)
+def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, adapter=None):
+    validar_modo(modo, adapter)
     fora_de_transacao()
     identificador(chave)
+    if modo != "MOCK":
+        from .orders.adapter import validar_chave
+        validar_chave(chave)
     if finalidade != "material":
         raise ErroFIN02("DESPACHO_DE_FRETE_NAO_HABILITADO")
     with transaction.atomic():
@@ -112,7 +115,9 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade):
             raise ErroFIN02("PEDIDO_NAO_ENCONTRADO")
         existente = pedido.pagamentos.filter(chave_idempotencia=chave).select_related("obrigacao").first()
         if existente:
-            if existente.obrigacao_id and existente.finalidade == finalidade:
+            if existente.obrigacao_id and existente.finalidade == finalidade and existente.modo == modo:
+                if modo != "MOCK":
+                    adapter.validar_contexto(contexto(existente))
                 return existente
             raise ErroFIN02("CHAVE_REUTILIZADA")
         if pedido.pagamentos.filter(obrigacao__isnull=True).exists():
@@ -136,10 +141,15 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade):
         })
         if obrigacao.snapshot_sha256 != sha:
             raise ErroFIN02("OBRIGACAO_DIVERGENTE")
-        t = TentativaPagamento(pedido=pedido, obrigacao=obrigacao, provedor="mock", modo="MOCK", ambiente="mock",
+        if modo != "MOCK" and adapter.configuracao.empresa_recebedora_id != str(obrigacao.recebedora_id):
+            raise ErroFIN02("RECEBEDORA_NAO_AUTORIZADA")
+        p = adapter.proveniencia if modo != "MOCK" else None
+        t = TentativaPagamento(pedido=pedido, obrigacao=obrigacao, provedor=p.provedor.value if p else "mock",
+            modo=modo, ambiente=p.ambiente.value if p else "mock",
             finalidade=finalidade, moeda="BRL", metodo="checkout", situacao="processing", financeiro_situacao="sessao_criada",
             conciliacao="regular", chave_idempotencia=chave, resumo_dados_requisicao=sha, valor_centavos=obrigacao.valor_centavos,
-            conta_recebedora_ref=f"mock-conta-{obrigacao.recebedora_id}", aplicacao_ref="zenwaste-fin02-mock",
+            conta_recebedora_ref=p.conta_recebedora_ref if p else f"mock-conta-{obrigacao.recebedora_id}",
+            aplicacao_ref=p.aplicacao_ref if p else "zenwaste-fin02-mock",
             referencia_externa="fin02-" + uuid.uuid4().hex, expira_em=pedido.reserva_expira_em, ocupa_obrigacao=True)
         t.contexto_sha256 = contexto(t, verificar=False).digest
         t.save(force_insert=True)

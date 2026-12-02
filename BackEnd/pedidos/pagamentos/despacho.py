@@ -10,7 +10,7 @@ from pedidos.models import DespachoPagamento, TentativaPagamento
 
 from .conciliacao import conciliar_consulta, guardar_sessao
 from .contratos import (ErroFIN02, LEASE_SEGUNDOS, MAX_TENTATIVAS, RecursoMockDesconhecido,
-                        contexto, fora_de_transacao, validar_adapter)
+                        contexto, fora_de_transacao, validar_adapter, validar_destino_adapter)
 from .efeitos import aplicar_material
 from .persistencia import bloquear_tentativa, registrar
 
@@ -74,7 +74,7 @@ def _concluir(despacho_id, token, *, codigo="", agora=None):
         registrar(t, "auditoria", {"codigo": "DESPACHO_CONCLUIDO", "operacao": d.operacao, "numero": d.tentativas})
 
 
-def _falhar(despacho_id, token, codigo, agora):
+def _falhar(despacho_id, token, codigo, agora, *, aguardar_segundos=0):
     d0 = DespachoPagamento.objects.get(pk=despacho_id)
     with transaction.atomic():
         _, _, t = bloquear_tentativa(d0.tentativa_id)
@@ -86,7 +86,7 @@ def _falhar(despacho_id, token, codigo, agora):
         d.codigo_erro = codigo
         d.lease_token = None
         d.lease_ate = None
-        d.proxima_tentativa_em = agora + timedelta(seconds=min(60, 2 ** d.tentativas))
+        d.proxima_tentativa_em = agora + timedelta(seconds=max(min(60, 2 ** d.tentativas), aguardar_segundos))
         d.save(update_fields=["estado", "codigo_erro", "lease_token", "lease_ate", "proxima_tentativa_em"])
         em_aberto = not t.confirmacao_id and t.financeiro_situacao not in ("rejeitado", "cancelado", "expirado")
         if em_aberto:
@@ -100,6 +100,10 @@ def _falhar(despacho_id, token, codigo, agora):
 def executar_despacho(tentativa_id, adapter, *, operacao="criar", agora=None):
     fora_de_transacao()
     validar_adapter(adapter)
+    t0 = TentativaPagamento.objects.select_related("obrigacao").get(pk=tentativa_id)
+    validar_destino_adapter(adapter, t0)
+    if adapter.modo != "MOCK" and operacao != "criar":
+        raise ErroFIN02("FIN03_CANCELAMENTO_FORA_DO_ESCOPO")
     if operacao not in ("criar", "cancelar"):
         raise ErroFIN02("OPERACAO_INVALIDA")
     agora = agora or timezone.now()
@@ -126,7 +130,7 @@ def executar_despacho(tentativa_id, adapter, *, operacao="criar", agora=None):
         t = conciliar_consulta(tentativa_id, consulta, agora=agora)
     except Exception as erro:
         codigo = erro.codigo if isinstance(erro, ErroFIN02) else "RESULTADO_INDETERMINADO"
-        _falhar(d.pk, token, codigo, agora)
+        _falhar(d.pk, token, codigo, agora, aguardar_segundos=getattr(erro, "aguardar_segundos", 0))
         raise ErroFIN02(codigo) from None
     codigo = ""
     if t.confirmacao_id:

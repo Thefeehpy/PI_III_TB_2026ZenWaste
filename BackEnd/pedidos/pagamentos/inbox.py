@@ -15,13 +15,17 @@ from .efeitos import aplicar_material
 from .persistencia import registrar
 
 
-def receber_notificacao(notificacao, *, referencia_externa=""):
+def receber_notificacao(notificacao, *, referencia_externa="", adapter=None):
     fora_de_transacao()
     if not isinstance(notificacao, NotificacaoFinanceira):
         raise ErroFIN02("NOTIFICACAO_INVALIDA")
     p = notificacao.recurso.proveniencia
     if p.modo is not ModoFinanceiro.MOCK or p.ambiente is not AmbienteFinanceiro.MOCK or p.provedor is not ProvedorFinanceiro.MOCK:
-        raise ErroFIN02("SOMENTE_NOTIFICACAO_MOCK")
+        if adapter is None:
+            raise ErroFIN02("SOMENTE_NOTIFICACAO_MOCK")
+        validar_adapter(adapter)
+        if adapter.modo != "MERCADO_PAGO_HOMOLOG" or adapter.proveniencia != p:
+            raise ErroFIN02("NOTIFICACAO_CONTEXTO_DIVERGENTE")
     identificador(notificacao.evento_id)
     identificador(notificacao.recurso.identificador)
     if referencia_externa:
@@ -29,10 +33,10 @@ def receber_notificacao(notificacao, *, referencia_externa=""):
     conteudo = {"notificacao": notificacao, "referencia_externa": referencia_externa}
     sha = digest(conteudo)
     with transaction.atomic():
-        e, criado = EventoWebhook.objects.get_or_create(financeiro_versao=2, provedor="mock", ambiente="mock",
+        e, criado = EventoWebhook.objects.get_or_create(financeiro_versao=2, provedor=p.provedor.value, ambiente=p.ambiente.value,
             conta_recebedora_ref=p.conta_recebedora_ref, aplicacao_ref=p.aplicacao_ref,
             topico=notificacao.recurso.tipo.value, identificador_externo=notificacao.evento_id,
-            defaults={"modo": "MOCK", "recurso_tipo": notificacao.recurso.tipo.value,
+            defaults={"modo": p.modo.value, "recurso_tipo": notificacao.recurso.tipo.value,
                       "recurso_identificador": notificacao.recurso.identificador, "referencia_externa": referencia_externa,
                       "conteudo_sha256": sha, "estado": "recebido"})
         if not criado and e.conteudo_sha256 != sha:
@@ -50,6 +54,11 @@ def processar_notificacao(evento_id, adapter, *, agora=None):
     agora = agora or timezone.now()
     with transaction.atomic():
         e = EventoWebhook.objects.select_for_update().get(pk=evento_id, financeiro_versao=2)
+        if e.modo != adapter.modo or (e.modo != "MOCK" and (
+                e.conta_recebedora_ref != adapter.proveniencia.conta_recebedora_ref
+                or e.aplicacao_ref != adapter.proveniencia.aplicacao_ref
+                or e.ambiente != adapter.proveniencia.ambiente.value or e.provedor != adapter.proveniencia.provedor.value)):
+            raise ErroFIN02("ADAPTER_CONTEXTO_DIVERGENTE")
         if e.processado:
             return e
         if e.estado == "divergente":
@@ -66,7 +75,7 @@ def processar_notificacao(evento_id, adapter, *, agora=None):
         token = e.lease_token
     codigo, alvo = "", None
     try:
-        p = ProvenienciaFinanceira(ModoFinanceiro.MOCK, ProvedorFinanceiro.MOCK, AmbienteFinanceiro.MOCK,
+        p = ProvenienciaFinanceira(ModoFinanceiro(e.modo), ProvedorFinanceiro(e.provedor), AmbienteFinanceiro(e.ambiente),
                                    e.conta_recebedora_ref, e.aplicacao_ref)
         recurso = RecursoFinanceiro(TipoRecursoFinanceiro(e.recurso_tipo), e.recurso_identificador, p)
         consulta = adapter.consultar_evento(NotificacaoFinanceira(e.identificador_externo, recurso))
@@ -78,7 +87,7 @@ def processar_notificacao(evento_id, adapter, *, agora=None):
             conta_recebedora_ref=e.conta_recebedora_ref, aplicacao_ref=e.aplicacao_ref, tipo=e.recurso_tipo,
             identificador=e.recurso_identificador).first()
         alvo = (vinculo.tentativa_id if vinculo else consulta.observacao.correlacao.tentativa_id)
-        t = TentativaPagamento.objects.filter(pk=alvo, obrigacao__isnull=False, modo="MOCK", ambiente=e.ambiente,
+        t = TentativaPagamento.objects.filter(pk=alvo, obrigacao__isnull=False, modo=e.modo, ambiente=e.ambiente,
             provedor=e.provedor, conta_recebedora_ref=e.conta_recebedora_ref, aplicacao_ref=e.aplicacao_ref).first()
         if not t:
             raise ErroFIN02("EVENTO_ORFAO")
