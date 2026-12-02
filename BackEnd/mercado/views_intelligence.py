@@ -9,6 +9,8 @@ from mercado.intelligence.interno.apresentacao import (
     SAL_CURSOR, SAL_SERIE, assinar, envelope, identidade, item, ler_assinado, metricas,
 )
 from mercado.intelligence.interno.servico import consultar
+from mercado.intelligence.interno.financeiro import fonte_financeira_padrao
+from pedidos.pagamentos.snapshot import estabelecer_snapshot_leitura
 
 
 def erro(codigo, status):
@@ -22,8 +24,7 @@ class ConsultaAutenticada(VisaoAPIZenWaste):
                 if connection.vendor != "postgresql":
                     return erro("CONSULTA_INDISPONIVEL", 503)
                 # Antes da autenticação/primeira leitura: um único snapshot coerente.
-                with connection.cursor() as cursor:
-                    cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                estabelecer_snapshot_leitura()
                 empresa, falha = exigir_empresa(request)
                 if falha is not None:
                     return falha
@@ -58,7 +59,7 @@ class VisaoIndicadoresInternos(ConsultaAutenticada):
                     raise signing.BadSignature
             except signing.BadSignature:
                 return erro("CURSOR_INVALIDO", 400)
-        consulta = consultar(empresa_id, perspectiva, timezone.now())
+        consulta = consultar(empresa_id, perspectiva, timezone.now(), financeiro=fonte_financeira_padrao())
         if cursor and cursor["digest"] != consulta.digest:
             return erro("SNAPSHOT_DESATUALIZADO", 409)
         offset = cursor["offset"] if cursor else 0
@@ -79,7 +80,7 @@ class VisaoHistoricoInterno(ConsultaAutenticada):
                 raise signing.BadSignature
         except signing.BadSignature:
             return erro("RECURSO_NAO_ENCONTRADO", 404)
-        consulta = consultar(empresa_id, perspectiva, timezone.now())
+        consulta = consultar(empresa_id, perspectiva, timezone.now(), financeiro=fonte_financeira_padrao())
         for indicador in consulta.resultado.indicadores:
             if dados == identidade(indicador.grupo, empresa_id, perspectiva):
                 return Response({**envelope(consulta, perspectiva), "serie": item(indicador, consulta, empresa_id, perspectiva),
