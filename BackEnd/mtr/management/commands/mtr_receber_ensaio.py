@@ -7,6 +7,9 @@ from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
 from django.test.utils import override_settings
+from django.db import OperationalError
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import ValidationError
 
 from mtr.models import DespachoSIGOR, DocumentoHomologacaoMTR
@@ -34,6 +37,8 @@ class Command(BaseCommand):
             raise CommandError(erro.categoria) from None
         except ValidationError as erro:
             raise CommandError("DADOS_INVALIDOS: " + ", ".join(erro.detail)) from None
+        except OperationalError:
+            raise CommandError("POSTGRESQL_ISOLADO_INDISPONIVEL") from None
         except (OSError, ValueError, EOFError, KeyboardInterrupt):
             raise CommandError("RECEBIMENTO_INTERROMPIDO") from None
 
@@ -62,15 +67,29 @@ class Command(BaseCommand):
         if o["acao"] == "preparar":
             if estado != "pendente":
                 raise CommandError("TENTATIVA_EXISTENTE")
+            perfil = input("Confira o perfil no HML e digite DESTINADOR se possui autoridade: ") == "DESTINADOR"
+            if not perfil:
+                raise CommandError("DESTINADOR_NAO_CONFIRMADO")
+            while True:
+                data = input("Data e hora declaradas do recebimento (AAAA-MM-DDThh:mm:ss-03:00): ").strip()
+                if not data:
+                    raise CommandError("RECEBIMENTO_CANCELADO")
+                try:
+                    instante = parse_datetime(data)
+                except ValueError:
+                    instante = None
+                if instante and timezone.is_aware(instante) and instante <= timezone.now():
+                    break
+                self.stdout.write("Informe uma data com fuso, já ocorrida. Enter vazio cancela.")
             dados = {
-                "perfilDestinador": input("Confira o perfil no HML e digite DESTINADOR se possui autoridade: ") == "DESTINADOR",
-                "dataRecebimento": input("Data e hora declaradas do recebimento do ensaio (AAAA-MM-DDThh:mm:ss-03:00): "),
+                "perfilDestinador": perfil,
+                "dataRecebimento": data,
                 "nomeMotorista": input("Nome do motorista declarado para o ensaio: "),
                 "placaVeiculo": input("Placa declarada, sete caracteres sem hífen: ").strip().upper(),
                 "nomeResponsavelRecebimento": input("Seu nome exatamente como cadastrado no SIGOR HML: "),
-                "unidade": input("Código SIGOR da unidade no manifesto consultado (2 kg, 3 t): "),
-                "quantidadeManifesto": input("Quantidade que consta no manifesto nessa unidade (use ponto): "),
-                "quantidadeRecebida": input("Quantidade recebida no ensaio nessa unidade (use ponto): "),
+                "unidade": input("Unidade do manifesto consultado (2 kg, 3 t): ").strip().lower().replace("3 t", "3").replace("2 kg", "2"),
+                "quantidadeManifesto": input("Quantidade no manifesto nessa unidade: ").strip().replace(",", "."),
+                "quantidadeRecebida": input("Quantidade recebida no ensaio nessa unidade: ").strip().replace(",", "."),
                 "justificativa": input("Justificativa da diferença, se houver: "),
                 "confirmar": input("Digite CONFERI se os valores correspondem às evidências do ensaio: ") == "CONFERI",
             }
