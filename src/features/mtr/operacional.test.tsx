@@ -39,6 +39,10 @@ describe("Projeções operacionais", () => {
     const lido = lerManifestoOperacional(ensaio);
     expect(rotuloProcessamento(lido)).toBe("HOMOLOGAÇÃO — ENSAIO · confirmação SIGOR");
     expect(lido.despacho?.numero_oficial).toBe("900000000001");
+    const doc = { disponivel: true, motivo: "PDF HML conferido", consulta: "CONFERIDA" };
+    expect(lerManifestoOperacional({ ...ensaio, documento: doc }).documento).toEqual(doc);
+    expect(() => lerManifestoOperacional({ ...oficial, documento: doc })).toThrow();
+    expect(() => lerManifestoOperacional({ ...ensaio, documento: { ...doc, consulta: ["CONFERIDA"] } })).toThrow();
     expect(proximoPassoMTR(lerManifestoOperacional(oficial))).toContain("Recupere o PDF");
     expect(proximoPassoMTR(lerManifestoOperacional({ ...oficial, documento: { disponivel: true, motivo: "PDF recuperado" } }))).toContain("Baixe o PDF");
   });

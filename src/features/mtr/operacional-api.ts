@@ -33,7 +33,7 @@ export interface ManifestoOperacional {
   dados: DadosAmbientais; contexto: ContextoOperacional; criado_em: string;
   revisao: { id: string; resumo: string; responsavel: string; responsavel_matricula?: string; tipo_identificacao?: string } | null; despacho: DespachoOperacional | null;
   eventos: { id: string; acao: string; criado_em: string; detalhes?: { responsavel?: { nome: string; matricula?: string } } }[];
-  documento: { disponivel: boolean; motivo: string }; emissao_real_habilitada: boolean;
+  documento: { disponivel: boolean; motivo: string; consulta?: "PENDENTE" | "CONFERIDA" | "INCONCLUSIVA" }; emissao_real_habilitada: boolean;
 }
 const contrato = () => new Error("Resposta MTR incompatível. Consulte o comando original antes de criar outra intenção.");
 function objeto(v: unknown): Record<string, unknown> { if (!v || typeof v !== "object" || Array.isArray(v)) throw contrato(); return v as Record<string, unknown>; }
@@ -65,6 +65,8 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
   if(v.emissao_real_habilitada!==Boolean(v.despacho && objeto(v.despacho).emissao_real_habilitada))throw contrato();
   if (!Array.isArray(v.eventos)) throw contrato();
   const doc = objeto(v.documento); if (typeof doc.disponivel !== "boolean" || (doc.disponivel && (!v.despacho || !objeto(v.despacho).emissao_oficial || objeto(v.despacho).simulado))) throw contrato(); texto(doc.motivo);
+  if (doc.consulta !== undefined && (!v.despacho || !objeto(v.despacho).homologacao_ensaio
+    || !objeto(v.despacho).emissao_oficial || typeof doc.consulta !== "string" || !["PENDENTE", "CONFERIDA", "INCONCLUSIVA"].includes(doc.consulta))) throw contrato();
   return v as unknown as ManifestoOperacional;
 }
 const base = "/mtr";

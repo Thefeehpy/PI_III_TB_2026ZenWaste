@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { requisitar } from "@/services/cliente-http";
-import { baixarDocumentoMTR } from "./documento";
+import { baixarDocumentoMTR, baixarPdfEnsaio } from "./documento";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -175,6 +175,10 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
       {r.emissao_real_habilitada && r.despacho.emissao_real_habilitada && !r.despacho.simulado && <Button disabled={bloqueado || !pessoa || r.despacho.tentativas!==0} onClick={() => pessoa && void executar("emitir", k => api.emitir(r,k,pessoa.token))}>Emitir MTR de homologação na CETESB</Button>}
       <p className="text-sm">{r.emissao_real_habilitada ? "Emissão de teste autorizada para este documento. Confira os dados antes de enviar." : "O envio à CETESB ainda não está autorizado. Solicitar autorização não emite o documento."}</p>{r.despacho.emissao_oficial && (r.despacho.homologacao_ensaio ? <div><p>Número SIGOR em HOMOLOGAÇÃO — ENSAIO: {r.despacho.numero_oficial}</p><p className="text-sm">Origem e aptidão simuladas. O ensaio não comprova licença ambiental.</p></div> : <p>Número SIGOR confirmado: {r.despacho.numero_oficial}</p>)}
       <p className="text-sm text-muted-foreground">{r.documento.motivo}</p>
+      {!r.frete_id && r.despacho.homologacao_ensaio && r.despacho.emissao_oficial && <>
+        {r.documento.consulta && <p className="text-sm">Consulta SIGOR: {r.documento.consulta === "CONFERIDA" ? "correspondência conferida" : r.documento.consulta === "INCONCLUSIVA" ? "resultado inconclusivo" : "aguardando consulta autorizada"}</p>}
+        {r.documento.disponivel && r.despacho.numero_oficial && <Button variant="outline" disabled={!pessoa || busy} onClick={() => pessoa && r.despacho?.numero_oficial && void baixarPdfEnsaio(r.despacho.id, r.despacho.numero_oficial, pessoa.token).catch(falha)}>Baixar PDF do ensaio HML</Button>}
+      </>}
       {r.frete_id && r.despacho.emissao_oficial && <div className="flex flex-wrap gap-3"><Button disabled={bloqueado || !pessoa} onClick={async () => { if (!pessoa) return; setBusy(true); setErro(""); try { await requisitar(`/mtr/fretes/${r.frete_id}/documento/`, { method: "POST", headers: { "X-MTR-Actor-Token": pessoa.token }, body: "{}" }); receber(await api.obter(r.id)); } catch(e) { falha(e); } finally { setBusy(false); } }}>Recuperar PDF da CETESB</Button>{r.documento.disponivel && <Button variant="outline" onClick={() => void baixarDocumentoMTR(r.frete_id!).catch(falha)}>Baixar MTR de homologação</Button>}</div>}</>}
       {r.despacho && <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Detalhes técnicos e rastreabilidade</summary><dl className="mt-3 space-y-2 text-sm"><div><dt>Snapshot SHA-256 da intenção selecionada</dt><dd className="break-all font-mono">{r.revisao?.resumo || "Não disponível"}</dd></div><div><dt>Payload SHA-256 da intenção selecionada</dt><dd className="break-all font-mono">{r.despacho.payload_sha256 || "Não disponível neste contrato"}</dd></div></dl></details>}
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void api.obter(r.id).then(receber).catch(falha).finally(() => setBusy(false)); }}>Atualizar resultado e histórico</Button>

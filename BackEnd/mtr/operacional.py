@@ -178,6 +178,13 @@ def detalhe(r):
     d=DespachoSIGOR.objects.filter(rascunho=r).first()
     dto=despacho_dto(d) if d else None
     documento = getattr(r, 'documento_homologacao', None)
+    documento_exibido = {'disponivel':bool(documento and documento.pdf),'motivo':'PDF de homologação recuperado da CETESB.' if documento and documento.pdf else 'Documento oficial ainda não recuperado por operação autorizada.'}
+    if d and dto.get('homologacao_ensaio') and d.estado=='CONFIRMADA' and d.resultado.get('numero_nacional'):
+        from mtr.sigor.leituras_independentes import projecao
+        try:
+            documento_exibido = projecao(d)
+        except s.ErroMTR:
+            pass
     return {'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
         'versao':r.versao,'estado':r.estado,'dados':r.dados,'contexto':r.contexto,'criado_em':r.criado_em.isoformat(),
@@ -186,7 +193,7 @@ def detalhe(r):
         'responsavel_matricula':rev.snapshot['responsavel'].get('matricula',''),
         'tipo_identificacao':rev.snapshot['responsavel'].get('tipo_identificacao','USUARIO_INDIVIDUAL_LEGADO')} if rev else None,
         'despacho':dto,'emissao_real_habilitada':bool(dto and dto['emissao_real_habilitada']),
-        'documento':{'disponivel':bool(documento and documento.pdf),'motivo':'PDF de homologação recuperado da CETESB.' if documento and documento.pdf else 'Documento oficial ainda não recuperado por operação autorizada.'},
+        'documento':documento_exibido,
         'eventos':[{'id':str(e.pk),'acao':e.acao,'criado_em':e.criado_em.isoformat(),'detalhes':e.detalhes} for e in r.eventos.order_by('criado_em','id')]}
 
 
