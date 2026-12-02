@@ -21,7 +21,7 @@ from mtr.models import DespachoSIGOR,EventoDespachoSIGOR,VinculoAmbientalSIGOR,R
 from mtr.servicos_mvp import ErroMTR,executar_comando
 from mtr.sigor import ambiental as a,despacho as d
 from mtr.sigor.catalogos import normalizar_catalogo,CAMPOS
-from mtr.sigor.leitura import ClienteSIGORLeitura,Operacao,RespostaPrivada,ConsultaReferencia,metodo_http,CAMINHOS,TransporteHTTPSHomologacao
+from mtr.sigor.leitura import ClienteSIGORLeitura,Operacao,RespostaPrivada,ConsultaReferencia,TransporteHTTPSHomologacao
 from mtr.sigor.privacidade import CredenciaisSIGOR,ErroSeguro,Segredo,json_estrito
 from mtr.sigor.protocolo import AdaptadorEmissaoSIGORBloqueado,interpretar_emissao,interpretar_consulta
 from mtr.sigor.configuracao import cliente_leitura
@@ -74,14 +74,25 @@ class TestesPortasSIGOR(SimpleTestCase):
 
     def test_metodos_e_rotas_individuais_sem_fallback(self):
         port=LeituraSimulada(); c=ClienteSIGORLeitura(credenciais_ficticias(),port); self.assertTrue(c.autenticar())
-        for op in Operacao:
-            if op in {Operacao.AUTENTICAR,Operacao.CONSULTAR_REFERENCIA}: continue
-            param='000001' if op==Operacao.CLASSES_POR_RESIDUO else '9003' if op==Operacao.ACONDICIONAMENTOS_POR_ESTADO else None
-            c.consultar_catalogo(op,parametro=param)
-            url,method,h,body=port.calls[-1]
-            self.assertEqual(method,'GET' if op==Operacao.CLASSES else 'POST')
-            self.assertEqual(url,'https://mtrr-hom.cetesb.sp.gov.br/apiws/rest'+CAMINHOS[op]+('/'+param if param else ''))
-            self.assertIsNone(body); self.assertEqual(h['Authorization'],'Bearer '+TOKEN_FICTICIO)
+        consultas = [
+            (Operacao.CLASSES, None, "/retornaListaClasse"),
+            (Operacao.UNIDADES_MEDIDA, None, "/retornaListaUnidade"),
+            (Operacao.TRATAMENTOS, None, "/retornaListaTratamento"),
+            (Operacao.ESTADOS_FISICOS, None, "/retornaListaEstadoFisico"),
+            (Operacao.ACONDICIONAMENTOS, None, "/retornaListaAcondicionamento"),
+            (Operacao.RESIDUOS, None, "/retornaListaResiduo"),
+            (Operacao.CLASSES_POR_RESIDUO, "010101", "/retornaListaClassePorResiduo/010101"),
+            (Operacao.ACONDICIONAMENTOS_POR_ESTADO, "4", "/retornaListaAcondicionamentoPorEstadoFisico/4"),
+        ]
+        for op, param, rota in consultas:
+            with self.subTest(operacao=op):
+                c.consultar_catalogo(op, parametro=param)
+                url, method, headers, body = port.calls[-1]
+                self.assertEqual(method, "GET")
+                self.assertEqual(url, "https://mtrr-hom.cetesb.sp.gov.br/apiws/rest" + rota)
+                self.assertIsNone(body)
+                self.assertNotIn("Content-Type", headers)
+                self.assertEqual(headers["Authorization"], "Bearer " + TOKEN_FICTICIO)
         self.assertEqual(len(port.calls),9)
         self.assertEqual(port.calls[0][1],'POST'); self.assertNotIn('Authorization',port.calls[0][2])
         self.assertEqual(json.loads(port.calls[0][3])['senha'],SENHA_FICTICIA)
@@ -97,14 +108,27 @@ class TestesPortasSIGOR(SimpleTestCase):
 
     def test_405_sanitizado_nao_tenta_outro_metodo(self):
         port=LeituraSimulada(405); c=ClienteSIGORLeitura(credenciais_ficticias(),port); c.autenticar()
-        with self.assertRaises(ErroSeguro) as e: c.consultar_catalogo(Operacao.CLASSES)
-        self.assertEqual(e.exception.resumo_publico(),{'categoria':'HTTP_INESPERADO','status_http':405,'etapa':'CONSULTA_CATALOGO','operacao':'classes','metodo_http':'GET'})
+        with self.assertRaises(ErroSeguro) as e: c.consultar_catalogo(Operacao.CLASSES_POR_RESIDUO, parametro="010101")
+        self.assertEqual(e.exception.resumo_publico(),{'categoria':'HTTP_INESPERADO','status_http':405,'etapa':'CONSULTA_CATALOGO','operacao':'classes-por-residuo','metodo_http':'GET'})
         self.assertEqual(len(port.calls),2); self.assertNotIn(SENHA_FICTICIA,str(e.exception))
 
     def test_catalogo_projeta_so_codigo_descricao_e_preserva_texto(self):
         self.assertEqual(normalizar_catalogo('residuos',[{'resCodigoIbama':'010101(*)','resDescricao':'FICTICIO','financeiro':'nao copiar'}]),[{'codigo':'010101(*)','descricao':'FICTICIO'}])
         for itens in [[{'resCodigoIbama':10101,'resDescricao':'X'}],[{'resCodigoIbama':'000001','resDescricao':'X'}]*2]:
             with self.assertRaises(ErroSeguro): normalizar_catalogo('residuos',itens)
+
+    def test_projecao_catalogos_ignora_campos_auxiliares_observados_em_hml(self):
+        for operacao, item, esperado in (
+            ("unidades-medida", {"uniCodigo": 2, "uniDescricao": "Quilograma", "uniSigla": "KG"}, (2, "Quilograma")),
+            ("estados-fisicos", {"tieCodigo": 4, "tieDescricao": "SOLIDO", "tieCodigoReferencia": 4}, (4, "SOLIDO")),
+            ("acondicionamentos-por-estado", {"tiaCodigo": 24, "tiaDescricao": "FARDO", "tiaCodigoReferencia": 24}, (24, "FARDO")),
+            ("classes-por-residuo", {"claCodigo": 42, "claDescricao": "CLASSE II B"}, (42, "CLASSE II B")),
+        ):
+            with self.subTest(operacao=operacao):
+                self.assertEqual(
+                    normalizar_catalogo(operacao, [item]),
+                    [{"codigo": esperado[0], "descricao": esperado[1]}],
+                )
 
     def test_segredos_repr_json_duplicado_e_decimal(self):
         for value in [credenciais_ficticias(),Segredo(SENHA_FICTICIA)]: self.assertNotIn(SENHA_FICTICIA,repr(value))
@@ -281,13 +305,22 @@ class TestesAmbientaisSIGOR(FluxoSIGOR,TestCase):
     def test_leitura_integrada_autentica_sem_revelar_token(self):
         port=LeituraSimulada()
         cfg={str(self.vendedora.pk):{'unidade':99001,'gerador_cnpj':self.vendedora.cnpj,'credencial_ref':'FICTICIO','operador_id':self.op.pk}}
-        with override_settings(MTR_SIGOR_CONTAS=cfg,MTR_SIGOR_OPERACOES_LEITURA=['autenticar','classes'],MTR_SIGOR_PROVEDOR_CREDENCIAL=credenciais_ficticias,MTR_SIGOR_TRANSPORTE_LEITURA=lambda:port):
+        with override_settings(MTR_SIGOR_CONTAS=cfg,MTR_SIGOR_OPERACOES_LEITURA=['autenticar','classes','acondicionamentos-por-estado'],MTR_SIGOR_PROVEDOR_CREDENCIAL=credenciais_ficticias,MTR_SIGOR_TRANSPORTE_LEITURA=lambda:port):
             x=self.post('sigor/leituras/autenticar/',{'vinculo_id':self.vinculos['GERADOR']});self.assertEqual(x.status_code,200,x.data)
             self.assertFalse(x.data['habilitacao_comprovada'])
             y=self.post('sigor/leituras/classes/',{'vinculo_id':self.vinculos['GERADOR']});self.assertEqual(y.status_code,200,y.data)
             self.assertTrue(y.data['simulado']);self.assertEqual(y.data['metodo_http'],'GET')
+            z = self.post(
+                'sigor/leituras/acondicionamentos-por-estado/',
+                {'vinculo_id': self.vinculos['GERADOR'], 'parametro': '4'},
+            )
+            self.assertEqual(z.status_code, 200, z.data)
+            self.assertEqual(z.data['metodo_http'], 'GET')
+            self.assertTrue(CapturaCatalogoSIGOR.objects.filter(
+                empresa=self.vendedora, operacao='acondicionamentos-por-estado', parametro='4', metodo_http='GET',
+            ).exists())
         for secret in [TOKEN_FICTICIO,SENHA_FICTICIA,'11111111111']:
-            self.assertNotIn(secret,str(x.data)+str(y.data)+str(list(ReciboMTR.objects.values('resposta'))))
+            self.assertNotIn(secret,str(x.data)+str(y.data)+str(z.data)+str(list(ReciboMTR.objects.values('resposta'))))
 
     def test_conta_unidade_ou_tenant_errados_nao_usam_transporte(self):
         port=LeituraSimulada();cfg={str(self.vendedora.pk):{'unidade':999,'gerador_cnpj':self.vendedora.cnpj,'credencial_ref':'FICTICIO','operador_id':self.op.pk}}

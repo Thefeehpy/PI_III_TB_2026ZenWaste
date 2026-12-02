@@ -7,14 +7,14 @@ from decimal import Decimal
 # Somente nomes internos; nunca aceitar URL, parâmetro ou texto recebido do servidor.
 METODOS_POR_OPERACAO = MappingProxyType({
     'autenticar': 'POST',
-    'classes': 'GET',  # Perfil específico aprovado após 405 no POST; sem fallback.
-    'unidades-medida': 'POST',
-    'tratamentos': 'POST',
-    'estados-fisicos': 'POST',
-    'acondicionamentos': 'POST',
-    'residuos': 'POST',
-    'classes-por-residuo': 'POST',
-    'acondicionamentos-por-estado': 'POST',
+    'classes': 'GET',
+    'unidades-medida': 'GET',
+    'tratamentos': 'GET',
+    'estados-fisicos': 'GET',
+    'acondicionamentos': 'GET',
+    'residuos': 'GET',
+    'classes-por-residuo': 'GET',
+    'acondicionamentos-por-estado': 'GET',
     'consultar-referencia': 'POST',
 })
 OPERACOES_DIAGNOSTICO = frozenset(METODOS_POR_OPERACAO)

@@ -30,6 +30,8 @@ O catálogo de referência contém somente códigos e descrições de resíduos,
 
 ## Contratos usados pela interface
 
+A [matriz de contratos SIGOR-MTR](../../docs/CONTRATOS_SIGOR_MTR.md) registra métodos, rotas e evidências de homologação por operação.
+
 Base `/api/mtr`, com autenticação empresarial. Comandos recebem `Idempotency-Key` UUID; revisão e autorização exigem também sessão individual `X-MTR-Actor-Token` vinculada à empresa.
 
 | Operação | Método e caminho relativo |
@@ -58,6 +60,8 @@ Não versionar cadastro de conta, senhas, chaves, concessões, manifesto de libe
 Os comandos administrativos requerem `MTR_ISOLADO_ESPERADO`, fornecido pela configuração privada de testes/homologação: `perfil=MTR_ISOLADO`, `database`, `host`, `port` e `system_id`. A identidade é conferida antes das operações; ausência/divergência impede conexão ao alvo. Não há identificador de cluster local embutido no código.
 
 Comandos nativos: `mtr_preparar_homologacao`, `mtr_vincular_operador` e `mtr_conceder_api10`. Usar `--help` com settings isolados. Vinculação e concessão exigem terminal pessoal; senha não é recebida como argumento. O vínculo é idempotente, preserva permissões existentes e cria novos vínculos sem poderes ambientais.
+
+A [operação administrativa MTR-HOM-01E](../../docs/MTR_HOM_01E_APROVACAO_OPERADOR.md) documenta a aprovação temporária, a revogação e a distinção entre preparo e emissão API10.
 
 ## Migrations
 

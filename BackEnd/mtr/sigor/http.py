@@ -117,16 +117,38 @@ class ReconciliacaoSIGOR(VisaoMTR):
         return Response(d.reconciliar(self.empresa,id,op))
 
 
+def _emissao_restrita(empresa,id):
+    from mtr.models import DespachoSIGOR
+    from mtr.sigor.habilitacao_api10 import HABILITADA
+
+    return DespachoSIGOR.objects.filter(pk=id,rascunho__empresa=empresa,eventos__acao=HABILITADA).exists()
+
+
 class SolicitacaoEmissaoSIGOR(VisaoMTR):
     def post(self,request,id):
         from mtr.operacional import solicitar_emissao
-        op=self.operador('pode_autorizar');dados=self.entrada(ComandoVazioMTR)
-        return self.comando(f'operacional-solicitar:{id}',dados,lambda:solicitar_emissao(self.empresa,id,op),op)
+        restrita=_emissao_restrita(self.empresa,id)
+        op=self.operador(None if restrita else 'pode_autorizar')
+        dados=self.entrada(ComandoVazioMTR)
+
+        def conferir_reuso():
+            from mtr.servicos_mvp import operador_transacional
+            from mtr.sigor.habilitacao_api10 import escopo_solicitacao, negar
+
+            alvo=d.obter(self.empresa,id,True)
+            atual=operador_transacional(op,self.empresa,None)
+            if alvo.estado!='PREPARADA' or alvo.tentativas:
+                raise negar('INTENCAO_API10_DIVERGENTE')
+            escopo_solicitacao(alvo,atual)
+
+        return self.comando(f'operacional-solicitar:{id}',dados,lambda:solicitar_emissao(self.empresa,id,op),op,
+                            conferir=conferir_reuso if restrita else None)
 
 
 class EmissaoGovernamentalSIGOR(VisaoMTR):
     def post(self,request,id):
-        op=self.operador('pode_autorizar');self.entrada(ComandoVazioMTR)
+        op=self.operador(None if _emissao_restrita(self.empresa,id) else 'pode_autorizar')
+        self.entrada(ComandoVazioMTR)
         d.obter(self.empresa,id)
         from mtr.sigor.escrita import despachar_autorizado
         body,status=despachar_autorizado(self.empresa,id,op,request.headers.get('Idempotency-Key'))

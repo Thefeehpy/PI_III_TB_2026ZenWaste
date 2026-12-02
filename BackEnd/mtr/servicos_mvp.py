@@ -69,7 +69,7 @@ def exigir_operador(empresa,token,capacidade):
     if data is not None:
         try:
             op=OperadorMTR.objects.select_related('usuario').get(pk=data['op'],empresa=empresa,usuario__isnull=True,ativo=True)
-            if data['empresa']!=empresa.pk or data['identidade']!=op.identidade() or not op.identificacao_valida or not getattr(op,capacidade):
+            if data['empresa']!=empresa.pk or data['identidade']!=op.identidade() or not op.identificacao_valida or (capacidade is not None and not getattr(op,capacidade)):
                 raise ValueError()
             return op
         except (KeyError,ValueError,TypeError,OperadorMTR.DoesNotExist):
@@ -77,7 +77,7 @@ def exigir_operador(empresa,token,capacidade):
     try:
         data=signing.loads(token,salt=SALT,max_age=900)
         op=OperadorMTR.objects.select_related('usuario').get(pk=data['op'],empresa=empresa,ativo=True,usuario_id=data['usuario'],usuario__is_active=True)
-        if data['empresa']!=empresa.pk or data['credencial']!=op.usuario.get_session_auth_hash() or not getattr(op,capacidade) or not op.usuario.get_full_name().strip(): raise ValueError()
+        if data['empresa']!=empresa.pk or data['credencial']!=op.usuario.get_session_auth_hash() or (capacidade is not None and not getattr(op,capacidade)) or not op.usuario.get_full_name().strip(): raise ValueError()
         return op
     except (signing.BadSignature,KeyError,ValueError,TypeError,OperadorMTR.DoesNotExist):
         raise ErroMTR('OPERADOR_NECESSARIO','Identifique uma pessoa autorizada da empresa para esta ação.',403) from None
@@ -89,7 +89,7 @@ def frete_gestor(empresa,frete_id):
     return f
 
 
-def operador_transacional(op,empresa,capacidade):
+def operador_transacional(op,empresa,capacidade,*,rascunho=None):
     atual=OperadorMTR.objects.select_for_update(of=('self',)).select_related('usuario').filter(pk=op.pk,empresa=empresa,ativo=True).first()
     if atual and atual.usuario_id:
         from django.contrib.auth import get_user_model
@@ -97,9 +97,19 @@ def operador_transacional(op,empresa,capacidade):
     identidade_igual=bool(atual and atual.identidade()==op.identidade())
     if identidade_igual and atual.usuario_id:
         identidade_igual=atual.usuario.get_session_auth_hash()==op.usuario.get_session_auth_hash()
-    if not atual or not atual.identificacao_valida or not getattr(atual,capacidade) or not identidade_igual:
-        raise ErroMTR('OPERADOR_NECESSARIO','A identificação ou autorização mudou; informe o responsável novamente.',403)
-    return atual
+    erro = ErroMTR('OPERADOR_NECESSARIO','A identificação ou autorização mudou; informe o responsável novamente.',403)
+    if not atual or not atual.identificacao_valida or not identidade_igual:
+        raise erro
+    if capacidade is None:
+        return atual
+    campo_global = 'pode_autorizar' if capacidade == 'pode_preparar_intencao' else capacidade
+    if getattr(atual,campo_global):
+        return atual
+    if rascunho is not None:
+        from mtr.aprovacao_homologacao import aprovacao_vigente
+        if aprovacao_vigente(rascunho,atual,capacidade):
+            return atual
+    raise erro
 
 
 def fonte_comercial(empresa,frete):
@@ -147,13 +157,15 @@ def versao(r,esperada):
     if r.versao!=esperada: raise ErroMTR('ESTADO_DESATUALIZADO','O rascunho mudou. Recarregue os dados antes de confirmar.',412)
 
 
-def executar_comando(empresa,operacao,chave,dados,fn):
+def executar_comando(empresa,operacao,chave,dados,fn,*,conferir=None):
     try: chave=UUID(str(chave))
     except (ValueError,TypeError,AttributeError): raise ErroMTR('CHAVE_OBRIGATORIA','Envie Idempotency-Key UUID para preservar este comando.',400) from None
     resumo=hash_dados(dados)
     with transaction.atomic():
         ativa=Empresa.objects.select_for_update().filter(pk=empresa.pk,ativo=True).exists()
         if not ativa: raise ErroMTR('EMPRESA_INATIVA','Empresa não autorizada.',403)
+        if conferir is not None:
+            conferir()
         anterior=ReciboMTR.objects.filter(empresa=empresa,chave=chave).first()
         if anterior:
             if anterior.operacao!=operacao or anterior.resumo!=resumo: raise ErroMTR('CHAVE_REUTILIZADA','A chave já identifica outro conteúdo. Consulte o comando original.')

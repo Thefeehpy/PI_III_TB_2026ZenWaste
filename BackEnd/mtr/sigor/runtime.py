@@ -28,6 +28,8 @@ def carregar_configuracao():
                 for conta in v.values():
                     if not isinstance(conta, dict) or set(conta) - {"unidade", "gerador_cnpj", "credencial_ref", "operador_id"}:
                         raise ValueError()
+            if k == "MTR_SIGOR_CONTAS":
+                settings.MTR_SIGOR_CONTAS_ESTATICAS = v.copy()
             setattr(settings, k, v)
         if any(dados.get(k) is True for k in ("MTR_SIGOR_DOCUMENTOS_REDE_AUTORIZADA", "MTR_SIGOR_API10_REDE_EXPLICITA")) and not settings.DEBUG:
             raise ValueError()

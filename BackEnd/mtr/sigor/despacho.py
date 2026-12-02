@@ -23,16 +23,33 @@ def obter(empresa,id,bloquear=False):
     if not d: raise ErroMTR('NAO_ENCONTRADO','Intenção SIGOR não encontrada neste contexto.',404)
     return d
 
+def ensaio_homologacao(rascunho):
+    return (rascunho.ambiente=='HOMOLOGACAO' and not rascunho.frete_id
+            and not rascunho.contexto.get('dados_simulados')
+            and bool(rascunho.contexto.get('licencas_ficticias_homologacao')))
+
+
 def despacho_dto(d):
     resultado=d.resultado
+    from mtr.sigor.habilitacao_api10 import EVENTOS_PRIVADOS
+    from mtr.sigor.ensaio_api10 import AUTORIZADA
     from mtr.sigor.protocolo import politica_escrita_permite
+    def detalhes_evento(evento):
+        if evento.acao in EVENTOS_PRIVADOS or evento.acao == AUTORIZADA:
+            return {}
+        if evento.acao.startswith(("API11_PDF_ENSAIO_", "API20_ENSAIO_", "API14_ENSAIO_")):
+            estado = evento.detalhes.get("estado")
+            return {"estado": estado} if estado in ("recebido", "indeterminado") else {}
+        return evento.detalhes
+
     habilitada=not d.simulado and d.estado=='PREPARADA' and politica_escrita_permite(intencao_id=d.pk)
     return {'id':str(d.pk),'rascunho_id':str(d.rascunho_id),'revisao_id':str(d.revisao_id),'referencia':d.referencia,'estado':d.estado,
+        **({'homologacao_ensaio':True} if not d.simulado and ensaio_homologacao(d.rascunho) else {}),
         'payload_sha256':d.resumo,
         'simulado':d.simulado,'tentativas':d.tentativas,'emissao_real_habilitada':habilitada,'emissao_oficial':False if d.simulado else d.estado=='CONFIRMADA',
         'resultado':{k:v for k,v in resultado.items() if k not in {'numero_nacional','numero_estadual'}} if d.simulado else resultado,
         'numero_oficial':None if d.simulado else resultado.get('numero_nacional') or resultado.get('numero_estadual'),
-        'historico':[{'id':str(e.pk),'acao':e.acao,'detalhes':e.detalhes,'criado_em':e.criado_em.isoformat()} for e in d.eventos.order_by('criado_em','id')]}
+        'historico':[{'id':str(e.pk),'acao':e.acao,'detalhes':detalhes_evento(e),'criado_em':e.criado_em.isoformat()} for e in d.eventos.order_by('criado_em','id')]}
 
 def evento(d,acao,**dados): EventoDespachoSIGOR.objects.create(despacho=d,acao=acao,detalhes=dados)
 def fora_atomic():

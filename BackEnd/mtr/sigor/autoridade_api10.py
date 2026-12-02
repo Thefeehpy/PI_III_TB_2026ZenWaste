@@ -27,6 +27,13 @@ def _chave_ambiente():
     except Exception:raise ErroMTR('AUTORIDADE_API10_INDISPONIVEL','Chave própria API10 não configurada com segurança no processo servidor.',403) from None
 
 
+def assinar_habilitacao(acao, decisao):
+    """Domínio próprio, distinto da concessão e da autoridade de consulta Q2."""
+    dominio = b"ZENWASTE:SIGOR:API10:HABILITACAO:v1\x00"
+    corpo = json.dumps([acao, decisao], ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hmac.new(_chave_ambiente(), dominio + corpo.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 class AutoridadeHMACAPI10(AutoridadeEmissaoAPI10):
     def __init__(self,provedor_chave=None):self.__provedor=provedor_chave or _chave_ambiente
     def __repr__(self):return '<Autoridade API10; segredo omitido; independente de Q2>'

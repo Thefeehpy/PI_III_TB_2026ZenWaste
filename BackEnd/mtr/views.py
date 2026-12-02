@@ -35,10 +35,14 @@ class VisaoMTR(VisaoAPIZenWaste):
     def operador(self,capacidade):
         return s.exigir_operador(self.empresa,self.request.headers.get('X-MTR-Actor-Token',''),capacidade)
 
-    def comando(self,acao,dados,fn,op=None):
+    def comando(self,acao,dados,fn,op=None,*,conferir=None):
         chave=self.request.headers.get('Idempotency-Key')
-        body,status=s.executar_comando(self.empresa,f'{acao}:{op.pk if op else "empresa"}',chave,dados,fn)
+        body,status=s.executar_comando(self.empresa,f'{acao}:{op.pk if op else "empresa"}',chave,dados,fn,conferir=conferir)
         return Response(body,status=status)
+
+    def conferir_operador_piloto(self,id,op,capacidade):
+        rascunho=s.rascunho_da_empresa(self.empresa,id,True)
+        s.operador_transacional(op,self.empresa,capacidade,rascunho=rascunho)
 
 
 class ContextoMTR(VisaoMTR):
@@ -147,19 +151,29 @@ class ValidacaoMTR(VisaoMTR):
 
 class RevisaoMTR(VisaoMTR):
     def post(self,request,id):
-        op=self.operador('pode_revisar'); data=self.entrada(contratos.RevisaoRascunhoMTR)
-        if s.rascunho_da_empresa(self.empresa,id).ambiente == 'HOMOLOGACAO':
+        op=self.operador(None)
+        rascunho=s.rascunho_da_empresa(self.empresa,id)
+        data=self.entrada(contratos.RevisaoRascunhoMTR)
+        if rascunho.ambiente == 'HOMOLOGACAO':
             from mtr.operacional import revisar
-            return self.comando(f'operacional-revisar:{id}',data,lambda:revisar(self.empresa,id,data,op),op)
+            if rascunho.frete_id:
+                op=self.operador('pode_revisar')
+            conferir=None if rascunho.frete_id else lambda: self.conferir_operador_piloto(id,op,'pode_revisar')
+            return self.comando(f'operacional-revisar:{id}',data,lambda:revisar(self.empresa,id,data,op),op,conferir=conferir)
+        op=self.operador('pode_revisar')
         return self.comando(f'revisar:{id}',data,lambda:s.revisar(self.empresa,id,data,op),op)
 
 
 class PreparacaoMTR(VisaoMTR):
     def post(self,request,id):
-        if s.rascunho_da_empresa(self.empresa,id).ambiente == 'HOMOLOGACAO':
+        rascunho=s.rascunho_da_empresa(self.empresa,id)
+        if rascunho.ambiente == 'HOMOLOGACAO':
             from mtr.operacional import preparar
-            op=self.operador('pode_autorizar');data=self.entrada(contratos.PreparacaoOperacionalMTR)
-            return self.comando(f'operacional-preparar:{id}',data,lambda:preparar(self.empresa,id,data,op),op)
+            data=self.entrada(contratos.PreparacaoOperacionalMTR)
+            piloto=not rascunho.frete_id and data['modo']=='HOMOLOGACAO'
+            op=self.operador(None if piloto else 'pode_autorizar')
+            conferir=(lambda: self.conferir_operador_piloto(id,op,'pode_preparar_intencao')) if piloto else None
+            return self.comando(f'operacional-preparar:{id}',data,lambda:preparar(self.empresa,id,data,op),op,conferir=conferir)
         op=self.operador('pode_autorizar'); data=self.entrada(contratos.PreparacaoMTR)
         return self.comando(f'preparar:{id}',data,lambda:s.preparar(self.empresa,id,data,op),op)
 

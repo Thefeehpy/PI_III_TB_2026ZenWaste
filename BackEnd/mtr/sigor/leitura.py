@@ -33,7 +33,7 @@ class Operacao(Enum):
     CONSULTAR_REFERENCIA = 'consultar-referencia'
 
 
-# Rotas fixas. O perfil GET se aplica somente a classes; demais métodos foram preservados.
+# Rotas fixas de homologação. Os métodos por operação ficam em privacidade.py.
 CAMINHOS = MappingProxyType({
     Operacao.AUTENTICAR: '/gettoken',
     Operacao.CLASSES: '/retornaListaClasse',

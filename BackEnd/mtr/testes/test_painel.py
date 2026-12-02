@@ -86,6 +86,24 @@ class PainelEExclusaoMTR(CenarioFretes, TestCase):
             ids.extend(v["id"] for v in r["resultados"])
         self.assertEqual(len(set(ids)), 55)
 
+    def test_filtros_servidor_respeitam_periodo_situacao_operacao_e_empresa(self):
+        hoje = timezone.localdate()
+        oficial = self.independente()
+        self.despacho(oficial, "CONFIRMADA", simulado=False)
+        simulacao = self.independente()
+        self.despacho(simulacao, "CONFIRMADA", simulado=True)
+        dados = {"operacao": "independente", "situacao": "confirmada", "de": hoje.isoformat(),
+                 "ate": hoje.isoformat(), "tamanho_pagina": 1}
+        lista = self.painel("historico", **dados)
+        self.assertEqual(lista["paginacao"]["total"], 1)
+        self.assertEqual(lista["resultados"][0]["id"], str(oficial.pk))
+        self.assertEqual(self.painel("historico", self.terceira, **dados)["paginacao"]["total"], 0)
+        self.assertEqual(self.painel("historico", **{**dados, "operacao": "frete"})["paginacao"]["total"], 0)
+        anterior = (hoje - timedelta(days=1)).isoformat()
+        self.assertEqual(self.painel("historico", **{**dados, "de": anterior, "ate": anterior})["paginacao"]["total"], 0)
+        resp = self.cliente(self.vendedora).get("/api/mtr/painel/", {"de": hoje.isoformat(), "ate": anterior})
+        self.assertEqual(resp.status_code, 400)
+
     def test_exclusao_e_idempotente_preserva_registro_e_historico_e_oculta_acessos(self):
         r = self.independente(); chave = str(uuid4())
         antes = EventoMTR.objects.filter(rascunho=r).count()

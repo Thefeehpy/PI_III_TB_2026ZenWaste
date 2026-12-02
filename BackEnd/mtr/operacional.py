@@ -129,8 +129,8 @@ def validar(r):
 
 
 def revisar(empresa,id,entrada,op):
-    op=s.operador_transacional(op,empresa,'pode_revisar')
     r=s.rascunho_da_empresa(empresa,id,True);s.versao(r,entrada['versao'])
+    op=s.operador_transacional(op,empresa,'pode_revisar',rascunho=r)
     if r.estado!='RASCUNHO':raise s.ErroMTR('REVISAO_EXISTENTE','Retome a revisão existente sem reescrever os dados.')
     v=validar(r)
     if not v['valido_para_preparacao']:raise s.ErroMTR('PENDENCIAS_AMBIENTAIS','Corrija as pendências antes da revisão.',422,pendencias=v['pendencias'])
@@ -140,7 +140,7 @@ def revisar(empresa,id,entrada,op):
     for papel,prefix in [('GERADOR','gerador'),('TRANSPORTADOR','transportador'),('DESTINADOR','destinador')]:
         registro,_=a.registrar_vinculo(empresa,{'papel':papel,'cpf_cnpj':r.dados[prefix+'_cnpj'],
             'unidade':inteiro(r.dados[prefix+'_unidade']),'simulado':sim,'confirmar_habilitacao':True,
-            'evidencia_sha256':r.contexto['evidencia_participantes']},op)
+            'evidencia_sha256':r.contexto['evidencia_participantes']},op,rascunho=r)
         ids[papel]=registro['id']
     catalogo=_catalogo(r);caps={}
     # Capturas são declarações versionadas revisadas, não consultas governamentais fabricadas.
@@ -155,7 +155,7 @@ def revisar(empresa,id,entrada,op):
             fonte_sha256=r.contexto['evidencia_classificacao'])
         caps[operacao]=str(c.pk)
     r.estado='APROVADO';r.versao+=1;r.save()
-    a.revisar_ambiental(empresa,id,{'versao':r.versao,'vinculos':ids,'catalogos':caps,'confirmacoes':entrada['confirmacoes']},op)
+    a.revisar_ambiental(empresa,id,{'versao':r.versao,'vinculos':ids,'catalogos':caps,'confirmacoes':entrada['confirmacoes']},op,piloto_independente=True)
     s.evento(r,'revisao_responsavel_aprovada',op,versao=r.versao,simulado=sim)
     return detalhe(r),201
 
@@ -163,10 +163,10 @@ def revisar(empresa,id,entrada,op):
 def preparar(empresa,id,entrada,op):
     r=s.rascunho_da_empresa(empresa,id,True);s.versao(r,entrada['versao'])
     if r.estado!='APROVADO':raise s.ErroMTR('REVISAO_NECESSARIA','Aprove a revisão antes de preparar a intenção.')
-    if entrada['modo']=='HOMOLOGACAO' and (r.contexto['dados_simulados'] or not op.verificado_homologacao):
+    if entrada['modo']=='HOMOLOGACAO' and r.contexto['dados_simulados']:
         raise s.ErroMTR('EVIDENCIAS_NAO_COMPROVADAS','Dados simulados ou pessoa sem habilitação conferida não podem preparar envio governamental.',422)
     rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r).latest('criada_em')
-    a.preparar_despacho(empresa,id,{'revisao_id':str(rev.pk),'modo':entrada['modo'],'confirmar_preparacao':entrada['confirmar_preparacao']},op)
+    a.preparar_despacho(empresa,id,{'revisao_id':str(rev.pk),'modo':entrada['modo'],'confirmar_preparacao':entrada['confirmar_preparacao']},op,piloto_independente=True)
     r.estado='PREPARADA';r.save(update_fields=['estado','atualizado_em'])
     s.evento(r,'intencao_operacional_preparada',op,emissao_oficial=False)
     return detalhe(r),201
@@ -178,6 +178,13 @@ def detalhe(r):
     d=DespachoSIGOR.objects.filter(rascunho=r).first()
     dto=despacho_dto(d) if d else None
     documento = getattr(r, 'documento_homologacao', None)
+    documento_exibido = {'disponivel':bool(documento and documento.pdf),'motivo':'PDF de homologação recuperado da CETESB.' if documento and documento.pdf else 'Documento oficial ainda não recuperado por operação autorizada.'}
+    if d and dto.get('homologacao_ensaio') and d.estado=='CONFIRMADA' and d.resultado.get('numero_nacional'):
+        from mtr.sigor.leituras_independentes import projecao
+        try:
+            documento_exibido = projecao(d)
+        except s.ErroMTR:
+            pass
     return {'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
         'versao':r.versao,'estado':r.estado,'dados':r.dados,'contexto':r.contexto,'criado_em':r.criado_em.isoformat(),
@@ -186,13 +193,32 @@ def detalhe(r):
         'responsavel_matricula':rev.snapshot['responsavel'].get('matricula',''),
         'tipo_identificacao':rev.snapshot['responsavel'].get('tipo_identificacao','USUARIO_INDIVIDUAL_LEGADO')} if rev else None,
         'despacho':dto,'emissao_real_habilitada':bool(dto and dto['emissao_real_habilitada']),
-        'documento':{'disponivel':bool(documento and documento.pdf),'motivo':'PDF de homologação recuperado da CETESB.' if documento and documento.pdf else 'Documento oficial ainda não recuperado por operação autorizada.'},
+        'documento':documento_exibido,
         'eventos':[{'id':str(e.pk),'acao':e.acao,'criado_em':e.criado_em.isoformat(),'detalhes':e.detalhes} for e in r.eventos.order_by('criado_em','id')]}
 
 
 def solicitar_emissao(empresa,id,op):
     from mtr.sigor.despacho import obter
-    d=obter(empresa,id,True);op=s.operador_transacional(op,empresa,'pode_autorizar')
+    from mtr.sigor.habilitacao_api10 import restrita, escopo_solicitacao, negar
+    d=obter(empresa,id,True)
+    from mtr.sigor.ensaio_api10 import registrada as ensaio_registrado
+    if ensaio_registrado(d):
+        raise negar('INTENCAO_PERTENCE_AO_ENSAIO_LOCAL')
+    if restrita(d):
+        op=s.operador_transacional(op,empresa,None)
+        if d.estado!='PREPARADA' or d.tentativas:
+            raise negar('INTENCAO_API10_DIVERGENTE')
+        scope=escopo_solicitacao(d,op)
+        from mtr.sigor.despacho import conferir
+        conferir(d,empresa)
+        registro,_=SolicitacaoEmissaoSIGOR.objects.get_or_create(
+            despacho=d, defaults={'operador':op,'escopo':scope,'resumo':s.hash_dados(scope)}
+        )
+        if registro.operador_id!=op.pk or registro.escopo!=scope or registro.resumo!=s.hash_dados(scope):
+            raise negar('SOLICITACAO_API10_DIVERGENTE')
+        return {'id':str(registro.pk),'escopo':registro.escopo,'estado':'AGUARDANDO_AUTORIZACAO_ESPECIFICA',
+                'concedida':False,'emissao_real_habilitada':False},201
+    op=s.operador_transacional(op,empresa,'pode_autorizar')
     if d.simulado:raise s.ErroMTR('INTENCAO_SIMULADA','Simulação não pode receber autorização de emissão real.',422)
     if d.estado!='PREPARADA' or d.tentativas:raise s.ErroMTR('TENTATIVA_EXISTENTE','Não criar autorização ou referência para contornar resultado indeterminado.')
     from mtr.sigor.despacho import conferir

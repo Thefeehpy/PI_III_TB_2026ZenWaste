@@ -1,4 +1,5 @@
 """Despacho API10 do produto. Gate fechado no código, sem autoautorização pública."""
+from contextlib import nullcontext
 from datetime import timedelta
 from uuid import uuid4
 from hashlib import sha256
@@ -15,6 +16,8 @@ from mtr.sigor.leitura import (TransporteHTTPSHomologacao, RequisicaoPrivada, Op
                               envelope, token_privado)
 from mtr.sigor.privacidade import CredenciaisSIGOR, ErroSeguro
 from mtr.sigor.protocolo import politica_escrita_permite, incerto
+from mtr.sigor.habilitacao_api10 import conta_para_despacho, restrita, transmissao
+from mtr.sigor import ensaio_api10
 
 
 class TransporteAPI10Homologacao:
@@ -37,8 +40,12 @@ class TransporteAPI10Homologacao:
 
 
 def _concessao(empresa, despacho, op):
+    if ensaio_api10.registrada(despacho):
+        return ensaio_api10.conferir(despacho, op)
     c = ConcessaoEmissaoSIGOR.objects.select_related('solicitacao').filter(solicitacao__despacho=despacho).first()
     if not c: raise ErroMTR('CONCESSAO_API10_NECESSARIA', 'A intenção não possui concessão específica de emissão.', 403)
+    if restrita(despacho):
+        return c,conta_para_despacho(c,op)
     pedido = c.solicitacao
     if hash_dados(pedido.escopo) != pedido.resumo or any(c.escopo.get(k) != v for k, v in pedido.escopo.items() if k not in {'inicio','fim','aprovador','evidencia_aprovacao'}):
         raise ErroMTR('CONCESSAO_DIVERGENTE', 'A concessão não corresponde à solicitação.', 403)
@@ -69,12 +76,20 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
     d.fora_atomic(); chave=uuid_valido(chave)
     operacao=f'api10-emissao:{id}:{op.pk}'; resumo=hash_dados({'intencao_id':str(id),'operador_id':op.pk})
     with transaction.atomic(durable=True):
-        d.empresa_lock(empresa); op=operador_transacional(op,empresa,'pode_autorizar')
+        d.empresa_lock(empresa)
+        atual=d.obter(empresa,id)
+        ensaio=ensaio_api10.registrada(atual)
+        escopo_restrito=ensaio or restrita(atual)
+        op=operador_transacional(op,empresa,None if escopo_restrito else 'pode_autorizar')
+        if escopo_restrito:
+            if not politica_escrita_permite(intencao_id=id):
+                raise ErroMTR('EMISSAO_REAL_BLOQUEADA','Autorização específica de envio indisponível.',403)
+            _concessao(empresa,atual,op)
         anterior=ReciboMTR.objects.filter(empresa=empresa,chave=chave).first()
         if anterior:
             if anterior.operacao!=operacao or anterior.resumo!=resumo: raise ErroMTR('CHAVE_REUTILIZADA','Consulte o comando original.')
             return anterior.resposta,anterior.status_http
-        atual=d.obter(empresa,id); rascunho_da_empresa(empresa,atual.rascunho_id,True)
+        rascunho_da_empresa(empresa,atual.rascunho_id,True)
         if atual.simulado or atual.rascunho.ambiente != 'HOMOLOGACAO':
             raise ErroMTR('CENARIO_API10_INVALIDO','Somente uma intenção de homologação revisada é elegível.',422)
         if atual.rascunho.frete_id:
@@ -95,7 +110,9 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
     try:
         port=transporte or TransporteAPI10Homologacao()
         if not isinstance(port,TransporteAPI10Homologacao) or (transporte is not None and port.rede_real is not False): raise PermissionError()
-        resposta=port.enviar(atual.payload_wire,conta,concessao.valida_ate)
+        opcoes_transporte={'validar':ensaio_api10.conferir} if ensaio else {}
+        with transmissao(atual,worker,**opcoes_transporte) if escopo_restrito else nullcontext():
+            resposta=port.enviar(atual.payload_wire,conta,concessao.valida_ate)
         resultado=ClienteEmissaoSIGOR().interpretar(resposta,atual.payload_wire,atual.revisao.snapshot['vinculos']['GERADOR'])
     except Exception: resultado=incerto('FALHA_APOS_CLAIM')
     d._finalizar(empresa,id,worker,resultado)

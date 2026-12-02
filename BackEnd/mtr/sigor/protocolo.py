@@ -58,11 +58,35 @@ def interpretar_emissao(resposta,payload,gerador=None):
         return incerto('RETORNO_PARCIAL_OU_INCONSISTENTE',validacoes=flags,**numeros)
     except Exception: return incerto('RESPOSTA_API10_INVALIDA')
 
-def interpretar_consulta(resposta,payload,gerador):
+def manifesto_consulta(resposta, *, lista_unitaria=False):
+    data = resposta._json()
+    if not isinstance(data, dict) or data.get("erro") is not False:
+        return None
+    manifesto = data.get("objetoResposta")
+    if lista_unitaria and isinstance(manifesto, list):
+        manifesto = manifesto[0] if len(manifesto) == 1 else None
+    return manifesto if isinstance(manifesto, dict) else None
+
+
+def massa_consulta_equivalente(unidade, quantidade, esperado):
+    # Códigos de massa no catálogo SIGOR HML e fator exato em quilogramas.
+    fatores = {2: 1, 3: 1000}
+    unidade_esperada = esperado["uniCodigo"]
+    if type(unidade) is not int or {unidade, unidade_esperada} != fatores.keys():
+        return False
+    quantidades = [str(quantidade), str(esperado["marQuantidade"])]
+    if not all(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,12})?", q) for q in quantidades):
+        return False
+    recebida, enviada = map(Decimal, quantidades)
+    return recebida > 0 and recebida * fatores[unidade] == enviada * fatores[unidade_esperada]
+
+
+def interpretar_consulta(resposta, payload, gerador, *, lista_unitaria=False, equivalencia_massa=False):
     try:
-        data=resposta._json()
-        if not isinstance(data,dict) or data.get('erro') is not False or not isinstance(data.get('objetoResposta'),dict): return incerto('CONSULTA_INCONCLUSIVA')
-        m=data['objetoResposta']; esperado=payload[0]
+        m = manifesto_consulta(resposta, lista_unitaria=lista_unitaria)
+        if m is None:
+            return incerto('CONSULTA_INCONCLUSIVA')
+        esperado = payload[0]
         nacional=numero(m.get('manNumero')); estadual=numero(m.get('manNumeroEstadual'))
         if not nacional and not estadual: return incerto('CONSULTA_SEM_NUMERO')
         if m.get('manResponsavel')!=esperado['nomeResponsavel']: return incerto('CONSULTA_RESPONSAVEL_DIVERGENTE')
@@ -74,10 +98,17 @@ def interpretar_consulta(resposta,payload,gerador):
         itens=m.get('listaManifestoResiduo')
         if not isinstance(itens,list) or len(itens)!=1: return incerto('CONSULTA_ITEM_INCOMPATIVEL')
         r=itens[0]; e=esperado['listaManifestoResiduos'][0]
-        for campo,chave in [('residuo','resCodigoIbama'),('unidade','uniCodigo'),('tratamento','traCodigo'),('tipoEstado','tieCodigo'),('tipoAcondicionamento','tiaCodigo'),('classe','claCodigo')]:
+        for campo,chave in [('residuo','resCodigoIbama'),('tratamento','traCodigo'),('tipoEstado','tieCodigo'),('tipoAcondicionamento','tiaCodigo'),('classe','claCodigo')]:
             v=r.get(campo)
             if not isinstance(v,dict) or v.get(chave)!=e[chave] or type(v.get(chave)) is not type(e[chave]): return incerto('CONSULTA_ITEM_DIVERGENTE')
-        if not mesmo_numero(r.get('marQuantidade'),e['marQuantidade']): return incerto('CONSULTA_QUANTIDADE_DIVERGENTE')
+        unidade = r.get("unidade")
+        codigo_unidade = unidade.get("uniCodigo") if isinstance(unidade, dict) else None
+        quantidade = r.get("marQuantidade")
+        if type(codigo_unidade) is not type(e["uniCodigo"]) or codigo_unidade != e["uniCodigo"]:
+            if not equivalencia_massa or not massa_consulta_equivalente(codigo_unidade, quantidade, e):
+                return incerto("CONSULTA_ITEM_DIVERGENTE")
+        elif not mesmo_numero(quantidade, e["marQuantidade"]):
+            return incerto("CONSULTA_QUANTIDADE_DIVERGENTE")
         return ResultadoSIGOR('CONFIRMADA','API20_CORRESPONDENCIA_ENCONTRADA',nacional,estadual)
     except Exception: return incerto('CONSULTA_INCONCLUSIVA')
 
@@ -108,6 +139,10 @@ class AdaptadorEmissaoSIGORBloqueado:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),SemRedirecionamento(),urllib.request.HTTPSHandler(context=contexto,debuglevel=0))
         req=urllib.request.Request(url,data=body,headers=headers,method='POST')
         http.client.HTTPConnection.debuglevel=0;http.client.HTTPSConnection.debuglevel=0
+        from mtr.sigor.habilitacao_api10 import marcar_envio
+        if not politica_escrita_permite(referencia=ref,payload_sha256=sha256(body).hexdigest()):
+            raise PermissionError('ESCRITA_SIGOR_DESABILITADA_MTR02')
+        marcar_envio()
         try:
             with opener.open(req,timeout=15) as r:
                 if r.geturl()!=url or 300<=r.status<400: raise ErroSeguro('REDIRECIONAMENTO_BLOQUEADO',status_http=r.status)

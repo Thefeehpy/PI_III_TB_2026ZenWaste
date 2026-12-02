@@ -1,6 +1,7 @@
 """Fila empresarial do MTR e descarte auditável de rascunhos independentes."""
 from django.core.paginator import Paginator, InvalidPage
 from django.db.models import Exists, OuterRef, Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from fretes.models import Frete
@@ -44,6 +45,7 @@ def cargas_pendentes(empresa):
 
 
 def _resumo(r):
+    from mtr.sigor.despacho import ensaio_homologacao
     d = getattr(r, "despachosigor", None)
     f = r.frete
     pode_excluir = bool(not f and r.estado == "RASCUNHO" and not (r.tem_revisao or r.tem_revisao_ambiental or r.tem_despacho or r.tem_intencao))
@@ -57,10 +59,37 @@ def _resumo(r):
         "transportadora": f.transportadora.razao_social if f and f.transportadora else None,
         "situacao": "rascunho" if pode_excluir else "processado",
         "processamento": d.estado if d else r.estado,
+        **({"homologacao_ensaio": True} if ensaio_homologacao(r) and not (d and d.simulado) else {}),
         "simulado": bool(d and d.simulado), "emissao_oficial": bool(d and not d.simulado and d.estado == "CONFIRMADA"),
         "pode_excluir": pode_excluir,
         "atualizado_em": r.atualizado_em.isoformat(),
     }
+
+
+def _filtrar(q, dados):
+    secao, operacao, situacao = dados["secao"], dados.get("operacao"), dados.get("situacao")
+    if secao == "cargas":
+        if operacao == "independente" or situacao not in (None, "pagamento", "emissao"):
+            return q.none()
+        if situacao:
+            q = q.filter(pedido__situacao="paid") if situacao == "emissao" else q.exclude(pedido__situacao="paid")
+        q = q.annotate(data_painel=Coalesce("rascunho_mtr__atualizado_em", "criado_em"))
+        campo_data = "data_painel"
+    else:
+        if operacao:
+            q = q.filter(frete__isnull=operacao == "independente")
+        if secao == "rascunhos" and situacao not in (None, "rascunho"):
+            return q.none()
+        if secao == "historico" and situacao:
+            if situacao not in {"confirmada", "indeterminada", "rejeitada", "preparada"}:
+                return q.none()
+            q = q.filter(despachosigor__estado=situacao.upper(), despachosigor__simulado=False)
+        campo_data = "atualizado_em"
+    if dados.get("de"):
+        q = q.filter(**{f"{campo_data}__date__gte": dados["de"]})
+    if dados.get("ate"):
+        q = q.filter(**{f"{campo_data}__date__lte": dados["ate"]})
+    return q
 
 
 def consultar(empresa, dados):
@@ -80,7 +109,7 @@ def consultar(empresa, dados):
         q = (iniciais if secao == "rascunhos" else historico).select_related("frete", "frete__empresa_compradora", "frete__transportadora", "despachosigor").order_by("-atualizado_em", "-id")
         if dados.get("busca"):
             q = q.filter(Q(frete__numero_pedido__icontains=dados["busca"]) | Q(dados__resCodigoIbama__icontains=dados["busca"]) | Q(despachosigor__referencia__icontains=dados["busca"]))
-    paginador = Paginator(q, dados["tamanho_pagina"])
+    paginador = Paginator(_filtrar(q, dados), dados["tamanho_pagina"])
     try:
         pagina = paginador.page(dados["pagina"])
     except InvalidPage:

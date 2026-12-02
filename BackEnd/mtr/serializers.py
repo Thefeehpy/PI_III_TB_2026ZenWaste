@@ -64,6 +64,16 @@ class ConsultaPainelMTR(serializers.Serializer):
     pagina = serializers.IntegerField(min_value=1, default=1)
     tamanho_pagina = serializers.IntegerField(min_value=1, max_value=50, default=10)
     busca = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    operacao = serializers.ChoiceField(choices=["independente", "frete"], required=False)
+    situacao = serializers.ChoiceField(choices=["pagamento", "emissao", "rascunho", "confirmada", "indeterminada",
+                                                "rejeitada", "preparada"], required=False)
+    de = serializers.DateField(required=False)
+    ate = serializers.DateField(required=False)
+
+    def validate(self, dados):
+        if dados.get("de") and dados.get("ate") and dados["de"] > dados["ate"]:
+            raise serializers.ValidationError({"ate": "Informe uma data final igual ou posterior à inicial."})
+        return dados
 
 
 class AlteracaoOperacionalMTR(ContratoMTR):

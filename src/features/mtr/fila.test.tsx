@@ -32,6 +32,8 @@ it("simulação concluída mantém a carga paga aguardando emissão oficial", ()
   expect(rotuloItemMTR({ ...carga, simulado: true, processamento: "CONFIRMADA" })).toBe("Aguardando emissão do MTR");
   expect(rotuloItemMTR({ ...rascunho, situacao: "processado", simulado: true, processamento: "CONFIRMADA" })).toBe("Simulação concluída");
   expect(rotuloItemMTR({ ...rascunho, situacao: "processado", emissao_oficial: true, processamento: "CONFIRMADA" })).toBe("MTR emitido");
+  expect(rotuloItemMTR({ ...rascunho, situacao: "processado", emissao_oficial: true, processamento: "CONFIRMADA",
+    homologacao_ensaio: true })).toBe("HOMOLOGAÇÃO — ENSAIO · confirmado");
 });
 
 it("distingue frete acordado não pago de carga paga aguardando emissão", async () => {
@@ -42,6 +44,20 @@ it("distingue frete acordado não pago de carga paga aguardando emissão", async
   expect(screen.getByRole("link", { name: "Ver frete" })).toHaveAttribute("href", "/dashboard/freight-audit?frete=frete-2");
   fireEvent.click(screen.getByRole("button", { name: "Conferir MTR" }));
   expect(abrir).toHaveBeenCalledExactlyOnceWith("r-pago");
+});
+
+it("envia período, operação e situação ao servidor antes da paginação", async () => {
+  renderFila();
+  await screen.findByText("Pedido pago");
+  fireEvent.change(screen.getByLabelText("Operação"), { target: { value: "frete" } });
+  fireEvent.change(screen.getByLabelText("Situação"), { target: { value: "emissao" } });
+  fireEvent.change(screen.getByLabelText("Atualizado de"), { target: { value: "2026-11-29" } });
+  fireEvent.change(screen.getByLabelText("Atualizado até"), { target: { value: "2026-12-02" } });
+  fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+  await waitFor(() => expect(api.painel).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pagina: 1, operacao: "frete", situacao: "emissao", de: "2026-11-29", ate: "2026-12-02" }),
+    expect.any(AbortSignal),
+  ));
 });
 
 it("exige confirmação para excluir apenas o rascunho permitido pelo servidor", async () => {

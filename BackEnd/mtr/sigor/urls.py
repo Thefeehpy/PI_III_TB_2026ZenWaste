@@ -1,5 +1,6 @@
 from django.urls import path
 from mtr.sigor import http as v
+from mtr.sigor.http_leituras import PDFEnsaioIndependente
 
 urlpatterns=[
     path('rascunhos/<uuid:id>/diagnostico/',v.DiagnosticoCenarioSIGOR.as_view()),
@@ -12,6 +13,7 @@ urlpatterns=[
     path('rascunhos/<uuid:id>/revisoes/',v.RevisaoSIGOR.as_view()),
     path('rascunhos/<uuid:id>/preparacoes/',v.PreparacaoSIGOR.as_view()),
     path('despachos/<uuid:id>/',v.DetalheDespachoSIGOR.as_view()),
+    path('despachos/<uuid:id>/pdf-ensaio/',PDFEnsaioIndependente.as_view()),
     path('despachos/<uuid:id>/executar-simulacao/',v.ExecutarSimulacaoSIGOR.as_view()),
     path('despachos/<uuid:id>/reconciliacoes/',v.ReconciliacaoSIGOR.as_view()),
     path('despachos/<uuid:id>/solicitacoes-emissao/',v.SolicitacaoEmissaoSIGOR.as_view()),
