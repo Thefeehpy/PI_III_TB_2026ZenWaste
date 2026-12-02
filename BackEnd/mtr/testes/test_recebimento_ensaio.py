@@ -58,6 +58,10 @@ class TesteRecebimentoEnsaio(fixture.TesteLeiturasIndependentes):
             fake.assert_called_once()
         self.assertEqual(self.d.eventos.filter(acao=recebimento.CLAIM).count(), 1)
         self.assertEqual(self.d.eventos.filter(acao=recebimento.RESULTADO).count(), 1)
+        historico = recebimento.despacho.despacho_dto(self.d)["historico"]
+        detalhes = {e["acao"]: e["detalhes"] for e in historico}
+        self.assertEqual(detalhes[recebimento.CLAIM], {})
+        self.assertEqual(detalhes[recebimento.RESULTADO], {"estado": "recebido"})
         self.d.refresh_from_db()
         self.assertEqual((self.d.estado, self.d.tentativas, leituras.identidade(self.d)), ("CONFIRMADA", 1, self.vinculo))
 

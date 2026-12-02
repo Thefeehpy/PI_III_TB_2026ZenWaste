@@ -6,6 +6,10 @@ import { ErroApi } from "@/services/cliente-http";
 import { resultadoIncerto, servicoMTR } from "./servico";
 import { proximoPassoMTR } from "./proximo-passo";
 import { estadoRecebimentoMTR } from "./CicloManifestoMTR";
+import { ResponsavelMTR } from "./ResponsavelMTR";
+import { BaixaAmbiental } from "./BaixaAmbiental";
+import * as http from "@/services/cliente-http";
+import type { FreteDetalheDTO } from "@/features/auditoria-fretes/tipos-api";
 
 const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO", frete_id: null, empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa FICTÍCIA" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-11-16T12:00:00Z", dados: { gerador_cnpj: "00000000000001" }, contexto: { dados_simulados: true, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false }, revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Documento não recuperado." }, emissao_real_habilitada: false };
 const despacho = { id: "d1", referencia: "ZWM2-REFERENCIA-DE-TESTE", estado: "CONFIRMADA", simulado: true, tentativas: 1, numero_oficial: null, emissao_oficial: false, emissao_real_habilitada: false, resultado: { codigo: "API10_CONFIRMADA" }, historico: [] };
@@ -82,6 +86,48 @@ describe("Projeções operacionais", () => {
     expect(fetch.mock.calls[0][1]?.method).toBe("POST");
     expect(fetch.mock.calls[1][1]?.method).toBeUndefined();
   });
+});
+
+it("autentica o operador individual para o ensaio sem usar declaração empresarial", async () => {
+  const sessao = vi.spyOn(servicoMTR, "sessao").mockResolvedValue({ token: "token-teste", nome: "Operador de teste" });
+  const declaracao = vi.spyOn(servicoMTR, "declararResponsavel");
+  const registrar = vi.fn();
+  render(<ResponsavelMTR individual pessoa={null} disabled={false} registrar={registrar} falha={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Usuário pessoal"), { target: { value: "operador-teste" } });
+  const senha = screen.getByLabelText("Senha pessoal");
+  fireEvent.change(senha, { target: { value: "senha-sintetica" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar como operador" }));
+  await waitFor(() => expect(registrar).toHaveBeenCalledWith({ token: "token-teste", nome: "Operador de teste", matricula: "" }));
+  expect(sessao).toHaveBeenCalledWith("operador-teste", "senha-sintetica");
+  expect(declaracao).not.toHaveBeenCalled();
+  await waitFor(() => expect(senha).toHaveValue(""));
+});
+
+it("aguarda a entrega comercial e bloqueia novo envio após recebimento inconclusivo", async () => {
+  const frete = {
+    id: "frete-ficticio", entrega: {}, recebimento_confirmado: false,
+    contratacao_compra: { mtr: { number: "1234", quantity: "1.000", unit: "kg", receiptStatus: "pendente" } },
+  } as FreteDetalheDTO;
+  const sessao = vi.spyOn(servicoMTR, "sessao").mockResolvedValue({ token: "operador-ficticio", nome: "Destinador" });
+  const api = vi.spyOn(http, "requisitar").mockResolvedValue({ estado: "indeterminado" });
+  const tela = render(<BaixaAmbiental frete={frete} />);
+  expect(screen.getByText("Aguardando a confirmação comercial da entrega.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirmar recebimento ambiental" })).not.toBeInTheDocument();
+  tela.rerender(<BaixaAmbiental frete={{ ...frete, recebimento_confirmado: true }} />);
+  screen.getByText("Recebimento ambiental do MTR").click();
+  fireEvent.change(screen.getByLabelText("Usuário pessoal da destinadora"), { target: { value: "destinador" } });
+  fireEvent.change(screen.getByLabelText("Senha pessoal"), { target: { value: "senha-sintetica" } });
+  fireEvent.change(screen.getByLabelText("Data e hora do recebimento"), { target: { value: "2026-12-01T09:10" } });
+  fireEvent.change(screen.getByLabelText("Nome do motorista"), { target: { value: "Motorista fictício" } });
+  fireEvent.change(screen.getByLabelText("Placa do veículo"), { target: { value: "AAA1B23" } });
+  fireEvent.change(screen.getByLabelText("Quantidade recebida na unidade do MTR"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar recebimento ambiental" }));
+  expect(await screen.findByText(/Recebimento ambiental inconclusivo/)).toBeInTheDocument();
+  expect(sessao).toHaveBeenCalledWith("destinador", "senha-sintetica");
+  expect(api).toHaveBeenCalledExactlyOnceWith("/mtr/fretes/frete-ficticio/recebimento/",
+    expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "X-MTR-Actor-Token": "operador-ficticio" }) }));
+  expect(screen.queryByRole("button", { name: /Confirmar recebimento|Consultar a mesma tentativa/ })).not.toBeInTheDocument();
 });
 
 describe("Tela operacional com cliente simulado", () => {

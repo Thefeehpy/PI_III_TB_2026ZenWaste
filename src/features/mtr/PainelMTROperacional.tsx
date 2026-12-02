@@ -42,7 +42,7 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
   const [busy, setBusy] = useState(false); const [erro, setErro] = useState(""); const [aviso, setAviso] = useState("");
   const [pendencias, setPendencias] = useState<Record<string, string>>({}); const [reload, setReload] = useState(0);
   const [itens, setItens] = useState<ItemCatalogo[]>([]); const [busca, setBusca] = useState(""); const [buscando, setBuscando] = useState(false);
-  const [pessoa, setPessoa] = useState<Identificacao | null>(null);
+  const [identificacao, setPessoa] = useState<Identificacao | null>(null);
   const [checks, setChecks] = useState<boolean[]>(confirma.map(() => false));
   const [modo, setModo] = useState<"SIMULACAO" | "HOMOLOGACAO">("SIMULACAO"); const [cenario, setCenario] = useState("sucesso");
   const [pendente, setPendente] = useState<Pendente | null>(() => {
@@ -55,6 +55,8 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
     void api.obter(id).then(v => { if (ativo) { setR(v); setDados(v.dados); setContexto(v.contexto); setEtapa(1); } }).catch(e => { if (ativo) setErro(e.message); });
     return () => { ativo = false; };
   }, []);
+  const exigePessoaIndividual = Boolean(r && !r.contexto.dados_simulados);
+  const pessoa = exigePessoaIndividual && identificacao?.matricula ? null : identificacao;
   const bloqueado = busy || !!pendente; const editavel = r?.estado === "RASCUNHO" && !r.despacho;
   const falha = (e: unknown) => setErro(e instanceof Error ? e.message : "Não foi possível concluir a operação.");
   function concluirExclusao(body: unknown, id: string) {
@@ -64,7 +66,7 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
   }
   async function abrirManifesto(id: string) {
     if (bloqueado) return; setBusy(true); setErro(""); setAviso("");
-    try { const v = await api.obter(id); receber(v); setEtapa(v.despacho || v.revisao ? 3 : 1); }
+    try { const v = await api.obter(id); setPessoa(null); receber(v); setEtapa(v.despacho || v.revisao ? 3 : 1); }
     catch (e) { falha(e); } finally { setBusy(false); }
   }
   function receber(v: ManifestoOperacional) { setR(v); setDados(v.dados); setContexto(v.contexto); setChecks(confirma.map(() => false)); setPendencias({}); setReload(x => x + 1); }
@@ -86,7 +88,7 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
       const v = await acao(p.chave);
       if (tipo === "excluir") concluirExclusao(v, p.rascunhoId!);
       else if (tipo === "solicitar") setAviso("Solicitação registrada. Não concede emissão nem executa POST governamental.");
-      else { receber(lerManifestoOperacional(v)); if (tipo === "criar") setEtapa(1); setAviso(tipo === "emitir" ? "Envio autorizado registrado. Confira o resultado e a disponibilidade do PDF na etapa de emissão." : tipo === "simular" ? "Simulação registrada. Confira o resultado; esta ação não gera um documento da CETESB." : "Dados registrados. Confira a próxima ação indicada para este manifesto."); }
+      else { receber(lerManifestoOperacional(v)); if (tipo === "criar") { setPessoa(null); setEtapa(1); } setAviso(tipo === "emitir" ? "Envio autorizado registrado. Confira o resultado e a disponibilidade do PDF na etapa de emissão." : tipo === "simular" ? "Simulação registrada. Confira o resultado; esta ação não gera um documento da CETESB." : "Dados registrados. Confira a próxima ação indicada para este manifesto."); }
       guardar(null);
       if (tipo === "revisar") setEtapa(3);
       return v;
@@ -179,12 +181,12 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
       <Button disabled={bloqueado} onClick={() => void executar("salvar", k => api.salvar(r, dados, contexto, k))}>Salvar dados</Button>
     </fieldset><Button disabled={bloqueado} onClick={() => void validar()}>{busy ? "Validando…" : "Validar e continuar"}</Button>{Object.entries(pendencias).map(([k, msg]) => <p key={k} className="text-sm text-destructive" role="alert">{k}: {msg}</p>)}{!editavel && <p className="text-sm">Revisão aprovada. Os dados ficam disponíveis para consulta.</p>}</CardContent></Card>}
     {etapa === 2 && r && <Card><CardHeader><CardTitle>Revisão do MTR</CardTitle></CardHeader><CardContent className="space-y-4"><dl className="grid gap-3 text-sm md:grid-cols-3">{([ ["gerador", "Geradora"], ["transportador", "Transportadora"], ["destinador", "Destinadora"] ] as const).map(([prefixo, nome]) => <div key={prefixo} className="rounded-xl border p-3"><dt className="font-medium">{nome}</dt><dd>{mascara(String(r.dados[`${prefixo}_cnpj`] || "")) || "CNPJ pendente"} · unidade {String(r.dados[`${prefixo}_unidade`] || "pendente")}</dd></div>)}</dl><p className="text-sm">Resíduo {r.dados.resCodigoIbama || "pendente"} · quantidade {r.dados.marQuantidade || "pendente"}. Origem: {String(r.dados.origem_codigo || "não informada")}.</p><dl className="grid gap-2 text-sm md:grid-cols-2">{tipos.map(([k, nome]) => <div key={k}><dt className="font-medium">{nome}</dt><dd>{r.dados[k] || "pendente"} · {r.contexto.descricoes[k] || "descrição pendente"}</dd></div>)}</dl><p role="note" className="rounded-xl bg-warning/10 p-3 text-sm">Revise expressamente a compatibilidade entre classe e tratamento, inclusive Classe II B / Aterro Classe I. O sucesso histórico não aprova uma nova carga.</p>
-      {!r.revisao && <ResponsavelMTR pessoa={pessoa} disabled={bloqueado} registrar={p => { setPessoa(p); setErro(""); }} falha={falha} />}
+      {!r.revisao && <ResponsavelMTR individual={exigePessoaIndividual} pessoa={pessoa} disabled={bloqueado} registrar={p => { setPessoa(p); setErro(""); }} falha={falha} />}
       <fieldset disabled={bloqueado || !!r.revisao} className="space-y-2">{confirma.map((t, i) => <label key={t} className="flex gap-2 text-sm"><input type="checkbox" checked={checks[i]} onChange={e => setChecks(c => c.map((v, j) => j === i ? e.target.checked : v))} />{t}</label>)}</fieldset>
       {r.revisao ? <div className="text-sm"><p>Revisão aprovada por {r.revisao.responsavel}{r.revisao.responsavel_matricula && ` · RE/matrícula ${r.revisao.responsavel_matricula}`}</p></div> : <Button disabled={bloqueado || !pessoa || !checks.every(Boolean)} onClick={() => pessoa && void executar("revisar", k => api.revisar(r, k, pessoa.token))}>Aprovar revisão e continuar</Button>}
       <Button variant="outline" disabled={busy} onClick={() => setEtapa(3)}>Ver emissão e documento</Button>
     </CardContent></Card>}
-    {etapa === 3 && r && <Card><CardHeader><CardTitle>Emissão e documento</CardTitle></CardHeader><CardContent className="space-y-4"><p className="font-medium">{rotuloProcessamento(r)}</p>{!pessoa && <ResponsavelMTR pessoa={pessoa} disabled={bloqueado} registrar={setPessoa} falha={falha} />}
+    {etapa === 3 && r && <Card><CardHeader><CardTitle>Emissão e documento</CardTitle></CardHeader><CardContent className="space-y-4"><p className="font-medium">{rotuloProcessamento(r)}</p>{!pessoa && <ResponsavelMTR individual={exigePessoaIndividual} pessoa={pessoa} disabled={bloqueado} registrar={setPessoa} falha={falha} />}
       {!r.despacho && <><label className="block text-sm">Finalidade da preparação<select className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2" value={modo} onChange={e => setModo(e.target.value as "SIMULACAO" | "HOMOLOGACAO")}><option value="SIMULACAO">Simulação local sem envio à CETESB</option><option value="HOMOLOGACAO" disabled={r.contexto.dados_simulados}>Preparação de homologação · sem envio</option></select></label><Button disabled={bloqueado || !pessoa || !r.revisao} onClick={() => pessoa && void executar("preparar", k => api.preparar(r, modo, k, pessoa.token))}>Preparar emissão para conferência</Button></>}
       {r.despacho && <><dl className="space-y-2 text-sm"><div><dt>Referência ZenWaste</dt><dd className="break-all font-mono">{r.despacho.referencia}</dd></div><div><dt>Origem do resultado</dt><dd>{r.despacho.simulado ? "Simulação local" : "SIGOR de homologação"}</dd></div><div><dt>Iniciativas registradas</dt><dd>{r.despacho.tentativas} / 1</dd></div></dl>
       {r.despacho.simulado && <><label className="block text-sm">Cenário local<select className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2" value={cenario} onChange={e => setCenario(e.target.value)} disabled={bloqueado || r.despacho.tentativas > 0}><option value="sucesso">Resposta positiva simulada</option><option value="rejeicao">Rejeição simulada</option><option value="timeout">Timeout simulado</option></select></label><Button disabled={bloqueado || !pessoa || r.despacho.tentativas > 0} onClick={() => pessoa && void executar("simular", k => api.simular(r, cenario, k, pessoa.token))}>Testar emissão sem enviar à CETESB</Button></>}
@@ -193,7 +195,7 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
       {r.despacho.estado === "PREPARADA" && !r.despacho.simulado && <p className="text-sm">{r.emissao_real_habilitada ? "Revise os dados antes de enviar ao SIGOR de homologação." : "Aguardando autorização para envio ao SIGOR."}</p>}{r.despacho.emissao_oficial && (r.despacho.homologacao_ensaio ? <div><p>Número SIGOR em HOMOLOGAÇÃO — ENSAIO: {r.despacho.numero_oficial}</p><p className="text-sm">Origem e aptidão simuladas. O ensaio não comprova licença ambiental.</p></div> : <p>Número SIGOR confirmado: {r.despacho.numero_oficial}</p>)}
       <p className="text-sm text-muted-foreground">{r.documento.motivo}</p>
       {!r.frete_id && r.despacho.homologacao_ensaio && r.despacho.emissao_oficial && <>
-        <p className="text-sm">{estadoRecebimentoMTR(r)} A ação é feita pela destinadora autorizada do ensaio.</p>
+        <p className="text-sm">{estadoRecebimentoMTR(r)} A destinadora autorizada acompanha a consulta e o recebimento no terminal assistido.</p>
         {r.documento.consulta && <p className="text-sm">Consulta SIGOR: {r.documento.consulta === "CONFERIDA" ? "correspondência conferida" : r.documento.consulta === "INCONCLUSIVA" ? "resultado inconclusivo" : "aguardando consulta autorizada"}</p>}
         {r.documento.disponivel && r.despacho.numero_oficial && <Button variant="outline" disabled={!pessoa || busy} onClick={() => pessoa && r.despacho?.numero_oficial && void baixarPdfEnsaio(r.despacho.id, r.despacho.numero_oficial, pessoa.token).catch(falha)}>Baixar PDF do ensaio HML</Button>}
       </>}
