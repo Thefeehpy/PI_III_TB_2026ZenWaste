@@ -18,7 +18,20 @@ def permite(*,intencao_id=None,referencia=None,payload_sha256=None,transporte=Fa
     if referencia is not None and referencia!=v['referencia']:return False
     if payload_sha256 is not None and payload_sha256!=v['payload_sha256']:return False
     try:
-        from mtr.models import ConcessaoEmissaoSIGOR
+        from mtr.models import ConcessaoEmissaoSIGOR, DespachoSIGOR
+        from mtr.sigor import ensaio_api10
+        from mtr.sigor.habilitacao_api10 import tem_transmissao
+
+        alvo = DespachoSIGOR.objects.filter(pk=v['intencao_id'], eventos__acao=ensaio_api10.AUTORIZADA).first()
+        if alvo:
+            if (getattr(settings,'MTR_SIGOR_API10_REDE_EXPLICITA',False) is not True
+                    or (alvo.referencia,alvo.revisao.resumo,alvo.resumo)
+                    != (v['referencia'],v['snapshot_sha256'],v['payload_sha256'])):
+                return False
+            if (transporte or referencia is not None or payload_sha256 is not None) and not tem_transmissao(alvo):
+                return False
+            ensaio_api10.conferir(alvo)
+            return True
         from mtr.servicos_mvp import hash_dados
         c=ConcessaoEmissaoSIGOR.objects.select_related('solicitacao__despacho__revisao','solicitacao__despacho__rascunho__empresa','solicitacao__operador__usuario').filter(solicitacao__despacho_id=v['intencao_id']).first()
         if not c or not c.valida_desde<=timezone.now()<c.valida_ate:return False

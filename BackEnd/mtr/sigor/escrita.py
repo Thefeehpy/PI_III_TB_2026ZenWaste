@@ -17,6 +17,7 @@ from mtr.sigor.leitura import (TransporteHTTPSHomologacao, RequisicaoPrivada, Op
 from mtr.sigor.privacidade import CredenciaisSIGOR, ErroSeguro
 from mtr.sigor.protocolo import politica_escrita_permite, incerto
 from mtr.sigor.habilitacao_api10 import conta_para_despacho, restrita, transmissao
+from mtr.sigor import ensaio_api10
 
 
 class TransporteAPI10Homologacao:
@@ -39,6 +40,8 @@ class TransporteAPI10Homologacao:
 
 
 def _concessao(empresa, despacho, op):
+    if ensaio_api10.registrada(despacho):
+        return ensaio_api10.conferir(despacho, op)
     c = ConcessaoEmissaoSIGOR.objects.select_related('solicitacao').filter(solicitacao__despacho=despacho).first()
     if not c: raise ErroMTR('CONCESSAO_API10_NECESSARIA', 'A intenção não possui concessão específica de emissão.', 403)
     if restrita(despacho):
@@ -75,7 +78,8 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
     with transaction.atomic(durable=True):
         d.empresa_lock(empresa)
         atual=d.obter(empresa,id)
-        escopo_restrito=restrita(atual)
+        ensaio=ensaio_api10.registrada(atual)
+        escopo_restrito=ensaio or restrita(atual)
         op=operador_transacional(op,empresa,None if escopo_restrito else 'pode_autorizar')
         if escopo_restrito:
             if not politica_escrita_permite(intencao_id=id):
@@ -106,7 +110,8 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
     try:
         port=transporte or TransporteAPI10Homologacao()
         if not isinstance(port,TransporteAPI10Homologacao) or (transporte is not None and port.rede_real is not False): raise PermissionError()
-        with transmissao(atual,worker) if escopo_restrito else nullcontext():
+        opcoes_transporte={'validar':ensaio_api10.conferir} if ensaio else {}
+        with transmissao(atual,worker,**opcoes_transporte) if escopo_restrito else nullcontext():
             resposta=port.enviar(atual.payload_wire,conta,concessao.valida_ate)
         resultado=ClienteEmissaoSIGOR().interpretar(resposta,atual.payload_wire,atual.revisao.snapshot['vinculos']['GERADOR'])
     except Exception: resultado=incerto('FALHA_APOS_CLAIM')

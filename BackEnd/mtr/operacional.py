@@ -194,6 +194,9 @@ def solicitar_emissao(empresa,id,op):
     from mtr.sigor.despacho import obter
     from mtr.sigor.habilitacao_api10 import restrita, escopo_solicitacao, negar
     d=obter(empresa,id,True)
+    from mtr.sigor.ensaio_api10 import registrada as ensaio_registrado
+    if ensaio_registrado(d):
+        raise negar('INTENCAO_PERTENCE_AO_ENSAIO_LOCAL')
     if restrita(d):
         op=s.operador_transacional(op,empresa,None)
         if d.estado!='PREPARADA' or d.tentativas:

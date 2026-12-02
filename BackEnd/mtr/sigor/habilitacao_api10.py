@@ -229,12 +229,15 @@ def _serializar_transporte(despacho_id):
 
 
 @contextmanager
-def transmissao(despacho, trabalhador):
+def transmissao(despacho, trabalhador, *, validar=None):
     """Serializa a revogação com o transporte sem manter transação SQL aberta."""
     with _serializar_transporte(despacho.pk):
         token = _transmissao.set(Transmissao(despacho.pk, trabalhador))
         try:
-            conferir(despacho, "DESPACHAR")
+            if validar is None:
+                conferir(despacho, "DESPACHAR")
+            else:
+                validar(despacho)
             yield
         finally:
             _transmissao.reset(token)
@@ -289,6 +292,9 @@ def _registrar(despacho_id, empresa_id, autor, acao, evidencia, inicio, fim, esc
         agora = timezone.now()
         if not de <= agora < ate:
             raise negar("VIGENCIA_API10_INVALIDA")
+        from mtr.sigor.ensaio_api10 import registrada as ensaio_registrado
+        if ensaio_registrado(despacho):
+            raise negar("INTENCAO_PERTENCE_AO_ENSAIO_LOCAL")
         if acao == HABILITADA and not restrita(despacho) and SolicitacaoEmissaoSIGOR.objects.filter(despacho=despacho).exists():
             raise negar("SOLICITACAO_API10_EXISTENTE")
         if acao == LIBERADA:
