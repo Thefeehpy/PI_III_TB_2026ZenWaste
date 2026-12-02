@@ -49,7 +49,7 @@ def carregar_estado(tentativa):
             r.dados["moeda"], r.dados["valor_centavos"])
         for r in tentativa.registros_financeiros.filter(tipo="posterior").select_related("recurso__tentativa")
     ) if confirmado else ()
-    return EstadoFinanceiro(c, SituacaoFinanceira(tentativa.financeiro_situacao), "mock_persistido",
+    return EstadoFinanceiro(c, SituacaoFinanceira(tentativa.financeiro_situacao), "financeiro_persistido",
         SituacaoConciliacao(tentativa.conciliacao), confirmado, posteriores)
 
 
@@ -95,6 +95,32 @@ def conciliar_consulta(tentativa_id, consulta, *, inbox=None, agora=None):
         obs = ObservacaoPagamento(obs.correlacao, obs.recurso, obs.situacao,
             obs.situacao.value if isinstance(obs.situacao, SituacaoFinanceira) else "desconhecido",
             obs.moeda, obs.valor_centavos, obs.ocorrido_em)
+        if consulta.pendencias:
+            permitidas = {"PAGADORA_NAO_COMPROVADA", "AMBIENTE_A_CONFIRMAR_FIN05", "COMPLETUDE_NAO_COMPROVADA"}
+            if not isinstance(consulta.pendencias, tuple) or any(p not in permitidas for p in consulta.pendencias):
+                raise ErroFIN02("PENDENCIA_DA_FONTE_INVALIDA")
+            if obs.correlacao != estado.contexto.correlacao or obs.recurso.proveniencia != estado.contexto.recebedor.proveniencia:
+                _pendencia(t, "OBSERVACAO_DIVERGENTE", inbox=inbox, observado_sha=digest(obs))
+                return t
+            try:
+                # Identidade observada não equivale a confirmação: reter IDs inclusive
+                # quando o webhook chega antes da resposta de criação.
+                vincular_recurso(t, obs.recurso)
+                if consulta.recurso_origem is not None:
+                    vincular_recurso(t, consulta.recurso_origem)
+            except ErroFIN02 as erro:
+                _pendencia(t, erro.codigo, inbox=inbox, observado_sha=digest(obs))
+                return t
+            registrar(t, "auditoria", {"codigo": "PROVA_PROVEDOR_INCOMPLETA", "pendencias": consulta.pendencias,
+                "situacao_observada": obs.situacao.value if isinstance(obs.situacao, SituacaoFinanceira) else "desconhecido",
+                "valor_centavos": obs.valor_centavos, "moeda": obs.moeda, "recurso": obs.recurso.identificador,
+                "revisao_fonte": consulta.revisao}, inbox=inbox)
+            _pendencia(t, "PROVA_PROVEDOR_INCOMPLETA", inbox=inbox, observado_sha=digest(obs))
+            return t
+        if t.modo != "MOCK":
+            # FIN-05 deve revisar/atestar as provas do PSP antes de liberar esta fronteira.
+            _pendencia(t, "FIN03_COMPROVACAO_NAO_HABILITADA", inbox=inbox, observado_sha=digest(obs))
+            return t
         resultado = conciliar_pagamento(estado, obs, _comercial(pedido), agora=agora)
         if resultado.estado is None:
             raise ErroFIN02("ESTADO_FINANCEIRO_AUSENTE")

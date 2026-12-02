@@ -26,6 +26,16 @@ def recuperar_pendencias(adapter, *, limite=20, agora=None):
         estado__in=["recebido", "processando", "pendente", "orfao"], tentativas__lt=MAX_TENTATIVAS).order_by("recebido_em")
     efeitos = EfeitoComercialPagamento.objects.filter(estado__in=["pendente", "falha"], tentativas__lt=MAX_TENTATIVAS,
         tentativa__conciliacao="regular").order_by("pk")
+    despachos = despachos.filter(tentativa__modo=adapter.modo)
+    inbox = inbox.filter(modo=adapter.modo)
+    efeitos = efeitos.filter(tentativa__modo=adapter.modo)
+    if adapter.modo != "MOCK":
+        p = adapter.proveniencia
+        namespace = {"conta_recebedora_ref": p.conta_recebedora_ref, "aplicacao_ref": p.aplicacao_ref,
+                     "provedor": p.provedor.value, "ambiente": p.ambiente.value}
+        despachos = despachos.filter(**{"tentativa__"+k: v for k, v in namespace.items()})
+        inbox = inbox.filter(**namespace)
+        efeitos = efeitos.none()
     for categoria, registros in (("despacho", despachos), ("inbox", inbox), ("efeito", efeitos)):
         for r in registros[:limite-len(resultados)]:
             try:

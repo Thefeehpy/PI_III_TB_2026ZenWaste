@@ -18,6 +18,8 @@ def aplicar_material(tentativa_id, *, agora=None):
     agora = agora or timezone.now()
     with transaction.atomic():
         _, o, t = bloquear_tentativa(tentativa_id)
+        if t.modo != "MOCK":
+            raise ErroFIN02("FIN03_CUMPRIMENTO_NAO_HABILITADO")
         efeito = EfeitoComercialPagamento.objects.select_for_update().filter(obrigacao=o).first()
         if not efeito or not t.confirmacao_id:
             raise ErroFIN02("CONFIRMACAO_FINANCEIRA_AUSENTE")

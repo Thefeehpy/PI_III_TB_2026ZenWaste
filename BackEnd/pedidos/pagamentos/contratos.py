@@ -29,8 +29,19 @@ class RecursoMockDesconhecido(ErroFIN02):
 
 def validar_adapter(adapter):
     # Implementação selecionada/injetada pelo servidor, nunca pelo navegador.
-    if getattr(adapter, "modo", None) != "MOCK" or getattr(adapter, "sem_rede", None) is not True:
+    from .orders.adapter import AdapterOrdersSimulado
+    mock = getattr(adapter, "modo", None) == "MOCK"
+    orders = type(adapter) is AdapterOrdersSimulado and adapter.modo == "MERCADO_PAGO_HOMOLOG"
+    if not (mock or orders) or getattr(adapter, "sem_rede", None) is not True:
         raise ErroFIN02("ADAPTER_NAO_AUTORIZADO")
+
+
+def validar_destino_adapter(adapter, tentativa):
+    validar_adapter(adapter)
+    if tentativa.modo != adapter.modo:
+        raise ErroFIN02("ADAPTER_CONTEXTO_DIVERGENTE")
+    if tentativa.modo != "MOCK":
+        adapter.validar_contexto(contexto(tentativa))
 
 
 def fora_de_transacao():
@@ -38,7 +49,11 @@ def fora_de_transacao():
         raise ErroFIN02("FIN02_EXIGE_FRONTEIRA_DE_COMMIT")
 
 
-def validar_modo(modo):
+def validar_modo(modo, adapter=None):
+    if modo == "MERCADO_PAGO_HOMOLOG" and adapter is not None:
+        validar_adapter(adapter)
+        if adapter.modo == modo:
+            return
     if modo != "MOCK":
         raise ErroFIN02("SOMENTE_MOCK_AUTORIZADO")
 
@@ -100,3 +115,4 @@ class ConsultaAdapter:
     completo: bool = False
     recurso_origem: RecursoFinanceiro | None = None
     pagadora_id: str = ""
+    pendencias: tuple[str, ...] = ()
