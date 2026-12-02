@@ -6,6 +6,7 @@ from typing import Protocol
 from pedidos.financeiro import FatoFinanceiroConfirmado, FatoFinanceiroPosterior, SituacaoConciliacao
 
 POLITICA = "zw-int-elegibilidade-v1"
+SNAPSHOT_COMERCIAL_VERSAO = "zw-int-snapshot-v1"
 
 
 class ConsultaIndisponivel(Exception):

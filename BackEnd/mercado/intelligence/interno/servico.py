@@ -45,6 +45,11 @@ def consultar(empresa_id, perspectiva, referencia, *, financeiro=None):
         operacoes.append(operacao)
         rotulos[operacao.grupo] = {"material": n.material, "categoria": n.categoria}
         fatos.append(asdict(operacao))
+    somente_mock = getattr(fonte, "somente_mock", False) is True
+    if somente_mock:
+        # A ponte desta etapa lê evidência MOCK, sem autoridade para liberar produção.
+        operacoes, rotulos, fatos = [], {}, []
+        motivos.add("PROVENIENCIA_REAL_NAO_COMPROVADA")
     if len(rotulos) > 100:
         raise ConsultaIndisponivel("LIMITE_DE_CONSULTA")
     resultado = analisar(operacoes, referencia=referencia, dimensoes_exigidas=("qualidade", "regiao"))
@@ -52,4 +57,6 @@ def consultar(empresa_id, perspectiva, referencia, *, financeiro=None):
     revisoes = sorted({digest(asdict(e)) for e in evidencias})
     insumos = [*base_digest, sorted({digest(f) for f in fatos}), revisoes]
     situacao = "disponivel" if resultado.indicadores else "sem_negociacoes_elegiveis"
+    if somente_mock:
+        situacao = "aguardando_evidencia_financeira"
     return ConsultaInterna(resultado, digest(insumos), situacao, tuple(sorted(motivos)), rotulos)

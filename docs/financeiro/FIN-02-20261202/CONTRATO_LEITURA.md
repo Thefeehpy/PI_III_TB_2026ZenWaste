@@ -9,8 +9,11 @@ pelos pedidos solicitados. Não é endpoint, não agrega empresas e não habilit
 
 Todas as tabelas da leitura usam uma transação `REPEATABLE READ READ ONLY`, iniciada
 antes da primeira consulta. A função exige ser chamada fora de uma transação
-preexistente. A integração futura deve revisar também a consistência entre o
-snapshot financeiro e a leitura comercial da INT-03; eles não foram unidos nesta entrega.
+preexistente. A integração `FIN02-INT03-20261202` acrescenta a leitura interna
+`_ler_no_snapshot`, usada pela ponte no mesmo snapshot comercial do GET da INT-03.
+Ela exige transação PostgreSQL ativa, `repeatable read` e `read_only=on` e não abre
+outro `atomic`, conexão ou snapshot. A entrada pública `ler()` preserva sua fronteira
+própria e reutiliza essa implementação interna.
 
 | Campo de `EvidenciaLeitura` | Campo de `EvidenciaFinanceira` (#38) / significado |
 |---|---|
@@ -39,8 +42,9 @@ finais (`10.000 → "10"`, `2.50 → "2.5"`); região/qualidade são `null` quan
 Não se infere qualidade ou região de texto livre.
 
 A fonte compara o hash do JSON, o snapshot/hash do pedido, partes atuais e snapshot
-recalculado dos campos comerciais. A ponte futura deve recalcular com o objeto
-comercial da INT-03 e exigir igualdade com este digest. O digest de contexto
+recalculado dos campos comerciais. A ponte compara também o digest do objeto
+comercial da INT-03; IDs são normalizados como strings, sem inferir campos ausentes.
+O digest de contexto
 financeiro da FIN-01 permanece separado e preserva seus vetores legados.
 
 ## Revisão e completude
@@ -61,3 +65,19 @@ sessão; a revisão de um adapter real deverá provar como obtém as partes da f
 futuros ou quitação de frete. A política da INT-03 deve continuar exigindo pagamento
 real comprovado, conciliação regular, snapshot igual, ausência de estorno/contestação
 e recebimento comercial integral. Esta entrega não altera essa política.
+
+## Ponte na composição FIN02-INT03
+
+`mercado.intelligence.interno.financeiro.FonteFinanceiraFIN02` mapeia explicitamente
+os nove campos para `EvidenciaFinanceira`, conferindo `snapshot_versao`. A seleção
+ocorre no servidor nos dois GETs existentes, depois de iniciar o snapshot e
+autenticar a empresa; IDs de pedidos vêm da seleção comercial do servidor.
+O serviço interno `consultar()` mantém seu fallback fechado para consumidores que
+não injetam uma fonte. Não há parâmetro público ou flag de ambiente para escolher
+fonte ou declarar produção.
+
+A ponte é `somente_mock`: consulta e preserva fatos/revisões, mas mantém o estado
+público `aguardando_evidencia_financeira`, sem indicadores. Ausência de prova,
+divergência, conflito ou pendência não autoriza fallback; falha de infraestrutura
+permanece `503 CONSULTA_INDISPONIVEL`. Produção continua dependendo de evidência
+independente e revisão posterior, além dos demais requisitos da INT-03.

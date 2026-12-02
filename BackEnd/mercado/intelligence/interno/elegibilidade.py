@@ -27,10 +27,14 @@ def digest(valor):
 
 def snapshot_comercial(negociacao):
     # Exatamente os fatos que uma confirmação financeira precisa vincular.
-    return digest({k: getattr(negociacao, k) for k in (
+    dados = {k: getattr(negociacao, k) for k in (
         "id", "compradora_id", "vendedora_id", "quantidade", "preco_unitario",
         "valor_material", "categoria", "material", "unidade", "regiao", "qualidade",
-    )})
+    )}
+    for k in ("id", "compradora_id", "vendedora_id"):
+        if dados[k] is not None:
+            dados[k] = str(dados[k])
+    return digest(dados)
 
 
 def evidencias_por_pedido(evidencias):
@@ -67,14 +71,14 @@ def avaliar(negociacao, evidencias, *, empresa_id, perspectiva, referencia):
             or c.empresa_recebedora_id != n.vendedora_id or e.pagadora_id != n.compradora_id
             or not c.tentativa_id or not c.referencia_externa):
         return None, "CORRELACAO_FINANCEIRA_INVALIDA"
+    if (e.snapshot_comercial_sha256 != snapshot_comercial(n)
+            or fato.recurso.proveniencia != c.proveniencia):
+        return None, "SNAPSHOT_COMERCIAL_DIVERGENTE"
     if (not elegivel_para_indicadores_reais(c.proveniencia, producao_comprovada=e.producao_comprovada)
             or not e.comprovacao_ref.strip() or not e.revisao.strip()):
         return None, "PROVENIENCIA_REAL_NAO_COMPROVADA"
     if e.eventos_completos is not True or e.conciliacao is not SituacaoConciliacao.REGULAR:
         return None, "CONCILIACAO_FINANCEIRA_PENDENTE"
-    if (e.snapshot_comercial_sha256 != snapshot_comercial(n)
-            or fato.recurso.proveniencia != c.proveniencia):
-        return None, "SNAPSHOT_COMERCIAL_DIVERGENTE"
     if not _data_valida(n.pago_em, referencia) or not _data_valida(fato.confirmado_em, referencia):
         return None, "DATA_PAGAMENTO_NAO_COMPROVADA"
     if e.fatos_posteriores:

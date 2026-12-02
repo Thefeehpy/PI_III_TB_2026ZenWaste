@@ -39,7 +39,7 @@ class ApiORMTestes(CenarioFretes, TransactionTestCase):
         return cliente.get(url, parametros or {})
 
     def fonte_disponivel(self):
-        return patch("mercado.intelligence.interno.servico.FinanceiroPendenteFIN02", return_value=self.fonte)
+        return patch("mercado.views_intelligence.fonte_financeira_padrao", return_value=self.fonte)
 
     def test_sem_sessao_token_invalido_empresa_inativa_401(self):
         self.assertEqual(self.get().status_code, 401)
