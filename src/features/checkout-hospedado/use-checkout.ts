@@ -7,8 +7,9 @@ import { guardarIntencao, lerIntencao, obterIntencao } from "./intencao";
 export function mensagemCheckout(e: unknown) {
   if (e instanceof ErroCheckout) {
     if (e.status === 409) return "A revisão do pedido mudou ou já existe uma intenção. Atualize a revisão e acompanhe a tentativa existente.";
+    if (e.status === 401) return "A sessão expirou. Entre novamente para consultar o pedido.";
     if (e.codigo === "INTENCAO_LOCAL_INDISPONIVEL") return "Não foi possível preservar a intenção neste navegador. Nenhum novo envio foi autorizado.";
-    if (e.status === 404) return "Pedido de demonstração não encontrado. Abra um pedido na página de demonstrações.";
+    if (e.status === 404) return "Pedido ou tentativa não encontrados para esta sessão.";
     if (e.codigo === "URL_INVALIDA" || e.codigo === "REDIRECT_NAO_AUTORIZADO") return "O endereço do checkout não foi autorizado. Consulte o pagamento antes de continuar.";
   }
   return "Serviço indisponível. Consulte novamente para recuperar a mesma intenção. Nenhuma confirmação foi presumida.";
@@ -45,9 +46,9 @@ export function useCheckoutHospedado(cliente: ClienteCheckout, empresa: string, 
   async function recuperarEstado(r: RevisaoCheckout, signal: AbortSignal): Promise<EstadoCheckout> {
     const e = await cliente.status(r, signal);
     const i = lerIntencao(empresa, pedido);
-    if (!e.tentativa && i?.tentativa_id) e.tentativa = await cliente.recuperar(r, i.tentativa_id, signal);
-    if (e.tentativa) {
-      const t = await cliente.recuperar(r, e.tentativa.tentativa_id, signal);
+    const id = e.tentativa?.tentativa_id ?? i?.tentativa_id;
+    if (id) {
+      const t = await cliente.recuperar(r, id, signal);
       if (i?.tentativa_id && i.tentativa_id !== t.tentativa_id) throw new ErroCheckout("TENTATIVA_DIVERGENTE", 409);
       e.tentativa = t;
     }
@@ -56,15 +57,24 @@ export function useCheckoutHospedado(cliente: ClienteCheckout, empresa: string, 
   const criarOuRecuperar = async () => {
     if (lock.current || s.chave !== chave || !s.revisao || !s.estado) return;
     lock.current = true;
-    const r = s.revisao, abort = new AbortController(); controle.current?.abort(); controle.current = abort;
+    let r = s.revisao;
+    const abort = new AbortController(); controle.current?.abort(); controle.current = abort;
     const token = obterTokenAutenticacao();
     const aceita = () => montado.current && atual.current === chave && !abort.signal.aborted && token === obterTokenAutenticacao();
     definir(v => ({ ...v, erro: null, ocupada: true }));
     try {
       let e = await recuperarEstado(r, abort.signal);
       if (!aceita()) return;
-      if (!e.tentativa) {
-        const antiga = lerIntencao(empresa, pedido);
+      const antiga = lerIntencao(empresa, pedido);
+      const tentativa = e.tentativa;
+      const despachoPendente = tentativa && ["sessao_criada", "indeterminado"].includes(tentativa.situacao);
+      if (antiga && despachoPendente) {
+        const atualizada = await cliente.revisar(pedido, abort.signal);
+        if (!aceita()) return;
+        if (atualizada.snapshot_digest !== antiga.comando.snapshot_digest) throw new ErroCheckout("REVISAO_ALTERADA", 409);
+        r = atualizada;
+      }
+      if (!tentativa || (antiga && despachoPendente && r.replay_permitido)) {
         if (antiga && !r.replay_permitido) throw new ErroCheckout("REPLAY_NAO_AUTORIZADO", 409);
         const i = obterIntencao(empresa, r);
         let t: SessaoCheckout | null;
@@ -77,6 +87,9 @@ export function useCheckoutHospedado(cliente: ClienteCheckout, empresa: string, 
         }
         if (!aceita()) return;
         if (t) guardarIntencao(empresa, pedido, { ...i, tentativa_id: t.tentativa_id });
+        const atualizada = await cliente.revisar(pedido, abort.signal);
+        if (atualizada.snapshot_digest !== i.comando.snapshot_digest) throw new ErroCheckout("REVISAO_ALTERADA", 409);
+        r = atualizada;
         e = await recuperarEstado(r, abort.signal);
         if (!e.tentativa) throw new ErroCheckout("RESULTADO_INDETERMINADO");
       }

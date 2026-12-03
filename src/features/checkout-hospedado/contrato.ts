@@ -1,4 +1,4 @@
-/** Proposta FIN-00 refinada para fixtures FIN-04. Endpoints ainda não publicados. */
+/** Contrato FIN-04 do ensaio Django MOCK e das fixtures locais. */
 export interface RevisaoCheckout {
   pedido_id: string; empresa_id: string; numero: string;
   item: { nome: string; quantidade: string; unidade: string };
@@ -32,3 +32,4 @@ export class ErroCheckout extends Error {
   constructor(public codigo: string, public status = 0) { super(codigo); }
 }
 export const permiteDemo = () => import.meta.env.DEV || import.meta.env.MODE === "test";
+export const permiteConectado = () => import.meta.env.DEV && import.meta.env.VITE_FIN04_CHECKOUT_MOCK === "true";

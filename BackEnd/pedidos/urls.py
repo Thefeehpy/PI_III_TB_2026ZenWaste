@@ -1,4 +1,5 @@
 from django.urls import path
+from pedidos.pagamentos.api_checkout import CheckoutAPI
 from pedidos.views import VisaoSelecaoFrete, VisaoSolicitacoesColeta, VisaoPropostaColeta, VisaoDecisaoColeta
 
 from pedidos.views import (
@@ -13,6 +14,10 @@ from pedidos.views import (
 
 
 urlpatterns = [
+    path("orders/<uuid:pk>/checkout-review/", CheckoutAPI.as_view(operacao="revisar")),
+    path("orders/<uuid:pk>/checkout/", CheckoutAPI.as_view(operacao="criar")),
+    path("orders/<uuid:pk>/payment-status/", CheckoutAPI.as_view(operacao="status")),
+    path("orders/<uuid:pk>/checkout/<uuid:tentativa_id>/", CheckoutAPI.as_view(operacao="recuperar")),
     path("orders/pickup-requests/", VisaoSolicitacoesColeta.as_view()),
     path("orders/<uuid:pk>/pickup/propose/", VisaoPropostaColeta.as_view()),
     path("orders/<uuid:pk>/pickup/decision/", VisaoDecisaoColeta.as_view()),
