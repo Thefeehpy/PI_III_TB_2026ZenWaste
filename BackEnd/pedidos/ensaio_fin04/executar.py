@@ -1,27 +1,30 @@
 """Valida o PostgreSQL descartável antes de importar configuração ou models Django."""
 
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 import os
 from pathlib import Path
+import socket
 from unittest.mock import patch
 
 import psycopg2
+from psycopg2 import sql
 from psycopg2.extensions import parse_dsn
 
-
-ENDERECO = {"host": "127.0.0.1", "port": "55479", "user": "fin04_api_owner"}
-BANCO = "fin04_checkout"
-BANCOS = {"postgres", BANCO, "test_zenwaste_fretes_fin04"}
+from .perfis import PERFIS
 
 
 def executar():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--system-id", required=True)
     parser.add_argument("--data-dir", required=True, type=Path)
+    parser.add_argument("--perfil", choices=PERFIS, default="fin04")
     parser.add_argument("acao", choices=("preparar", "servir", "check", "test", "evento", "revisar", "auditar"))
     parser.add_argument("args", nargs="*")
     op = parser.parse_args()
+    perfil = PERFIS[op.perfil]
+    endereco_pg = perfil.endereco_pg
+    permitido = ("127.0.0.1", perfil.porta_pg)
     conectar = psycopg2.connect
     bloqueadas = 0
 
@@ -29,14 +32,33 @@ def executar():
         nonlocal bloqueadas
         config = parse_dsn(dsn) if dsn else {}
         config.update(kwargs)
-        if (config.get("dbname") not in BANCOS or any(str(config.get(k)) != v for k, v in ENDERECO.items())
+        if (config.get("dbname") not in perfil.bancos_permitidos or any(str(config.get(k)) != v for k, v in endereco_pg.items())
                 or config.get("hostaddr") or config.get("service")):
             bloqueadas += 1
             raise RuntimeError("Conexão fora do cluster descartável recusada.")
         return conectar(dsn, *args, **kwargs)
 
-    with patch("psycopg2.connect", protegido):
-        with closing(protegido(dbname="postgres", connect_timeout=5, **ENDERECO)) as conn:
+    def rede_local(conectar_socket):
+        def limitado(sock, endereco):
+            if endereco != permitido:
+                raise RuntimeError("Rede externa bloqueada no ensaio offline.")
+            return conectar_socket(sock, endereco)
+        return limitado
+
+    resolver = socket.getaddrinfo
+
+    def resolver_local(host, porta, *args, **kwargs):
+        if host != permitido[0] or str(porta) not in {str(perfil.porta_pg), str(perfil.porta_django)}:
+            raise RuntimeError("Resolução externa bloqueada no ensaio offline.")
+        return resolver(host, porta, *args, **kwargs)
+
+    with ExitStack() as guardas:
+        guardas.enter_context(patch("psycopg2.connect", protegido))
+        if op.perfil == "fin05":
+            guardas.enter_context(patch("socket.socket.connect", rede_local(socket.socket.connect)))
+            guardas.enter_context(patch("socket.socket.connect_ex", rede_local(socket.socket.connect_ex)))
+            guardas.enter_context(patch("socket.getaddrinfo", resolver_local))
+        with closing(protegido(dbname="postgres", connect_timeout=5, **endereco_pg)) as conn:
             conn.autocommit = True
             with conn.cursor() as cursor:
                 cursor.execute(
@@ -44,19 +66,19 @@ def executar():
                     "current_setting('data_directory'), host(inet_server_addr())"
                 )
                 system_id, usuario, porta, diretorio, host = cursor.fetchone()
-                if (system_id != op.system_id or usuario != ENDERECO["user"] or str(porta) != ENDERECO["port"]
-                        or host != ENDERECO["host"] or Path(diretorio).resolve() != op.data_dir.resolve()):
-                    raise RuntimeError("Identidade do cluster FIN-04 divergente.")
+                if (system_id != op.system_id or usuario != perfil.usuario_pg or porta != perfil.porta_pg
+                        or host != permitido[0] or Path(diretorio).resolve() != op.data_dir.resolve()):
+                    raise RuntimeError("Identidade do cluster de ensaio divergente.")
                 cursor.execute("SELECT datname FROM pg_database WHERE NOT datistemplate")
                 bancos = {r[0] for r in cursor.fetchall()}
-                if not bancos <= BANCOS:
+                if not bancos <= perfil.bancos_permitidos:
                     raise RuntimeError("Bancos fora da lista do ensaio.")
-                print(f"Cluster FIN-04 verificado: {system_id}, {usuario}, {host}:{porta}, {diretorio}", flush=True)
-                if op.acao == "preparar" and BANCO not in bancos:
-                    cursor.execute("CREATE DATABASE fin04_checkout")
+                print(f"Cluster {op.perfil} verificado: {system_id}, {usuario}, {host}:{porta}, {diretorio}", flush=True)
+                if op.acao == "preparar" and perfil.banco not in bancos:
+                    cursor.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(perfil.banco)))
 
         os.environ.update(FIN04_CLUSTER_VERIFICADO=system_id, FIN04_PGDATA=str(op.data_dir.resolve()),
-                          DJANGO_SETTINGS_MODULE="pedidos.ensaio_fin04.configuracao")
+                          FIN04_PERFIL=op.perfil, DJANGO_SETTINGS_MODULE="pedidos.ensaio_fin04.configuracao")
         import django
         from django.core.management import call_command
         from django.db import connections
@@ -75,7 +97,7 @@ def executar():
                 call_command("migrate", interactive=False)
                 dados.preparar(int(op.args[0]) if op.args else 0)
             elif op.acao == "servir":
-                call_command("runserver", "127.0.0.1:8003", use_reloader=False)
+                call_command("runserver", f"127.0.0.1:{perfil.porta_django}", use_reloader=False)
             elif op.acao == "check":
                 call_command("check")
                 call_command("makemigrations", "pedidos", check=True, dry_run=True)

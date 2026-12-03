@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { caminhoEvidencia } from "../suporte/evidencias";
 
-const api = "http://127.0.0.1:8003/api";
+const fin05Offline = process.env.FIN05_OFFLINE === "1";
+const api = fin05Offline ? "http://127.0.0.1:8005/api" : "http://127.0.0.1:8003/api";
+const origensEnsaio = new Set(["http://localhost:8085", new URL(api).origin]);
 const raiz = "/checkout/hospedado";
 const senha = "ZenWaste-FIN04-local!";
 let lote: number;
@@ -17,7 +19,8 @@ function ensaio(...args: string[]) {
   const { FIN04_PYTHON: python, FIN04_SYSTEM_ID: sistema, FIN04_PGDATA: pgdata } = process.env;
   if (!python || !sistema || !pgdata) throw new Error("Configure FIN04_PYTHON, FIN04_SYSTEM_ID e FIN04_PGDATA.");
   return execFileSync(python, [
-    "-X", "utf8", "-B", "-m", "pedidos.ensaio_fin04.executar", "--system-id", sistema, "--data-dir", pgdata, ...args,
+    "-X", "utf8", "-B", "-m", "pedidos.ensaio_fin04.executar", "--system-id", sistema, "--data-dir", pgdata,
+    "--perfil", fin05Offline ? "fin05" : "fin04", ...args,
   ], { cwd: fileURLToPath(new URL("../../BackEnd/", import.meta.url)), encoding: "utf8", timeout: 45000 });
 }
 
@@ -57,6 +60,13 @@ const autenticado = (acesso: string) => ({ Authorization: `Bearer ${acesso}` });
 test.beforeAll(() => {
   lote = randomInt(1, 0xffffffff);
   ensaio("preparar", String(lote));
+});
+
+test.beforeEach(async ({ context }) => {
+  if (fin05Offline) {
+    await context.route(url => ["http:", "https:"].includes(url.protocol) && !origensEnsaio.has(url.origin),
+      route => route.abort("blockedbyclient"));
+  }
 });
 
 test("compra com frete: revisão, simulador, retorno, inbox e confirmação registrada no Django", async ({ page }) => {
