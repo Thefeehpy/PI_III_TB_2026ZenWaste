@@ -82,13 +82,18 @@ def validar_reserva(pedido, produto, anuncio, agora, *, permitir_material_cumpri
         raise ErroFIN02("SALDO_INSUFICIENTE")
 
 
-def validar_condicoes_comerciais(pedido):
+def validar_condicoes_comerciais(pedido, *, adapter=None):
     try:
         from pedidos.coleta import validar_pagamento_coleta
         validar_pagamento_coleta(pedido)
         if pedido.modalidade_entrega == "quote":
-            from pedidos.fluxo_frete import validar_pagamento
-            validar_pagamento(pedido)
+            from pedidos.fluxo_frete import validar_cotacao_para_pagamento, validar_pagamento
+            from .orders.ensaio import AdapterOrdersEnsaio
+            if type(adapter) is AdapterOrdersEnsaio:
+                adapter.validar_pedido(pedido)
+                validar_cotacao_para_pagamento(pedido)
+            else:
+                validar_pagamento(pedido)
     except Exception:
         raise ErroFIN02("PRECONDICAO_COMERCIAL_INVALIDA") from None
 
@@ -116,6 +121,9 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esp
         pedido = Pedido.objects.select_for_update().filter(pk=pedido_id, empresa_compradora=empresa, empresa_compradora__ativo=True).first()
         if not pedido:
             raise ErroFIN02("PEDIDO_NAO_ENCONTRADO")
+        ensaio = modo != "MOCK" and hasattr(adapter, "validar_pedido")
+        if ensaio:
+            adapter.validar_pedido(pedido)
         existente = pedido.pagamentos.filter(chave_idempotencia=chave).select_related("obrigacao").first()
         if existente:
             if existente.obrigacao_id and existente.finalidade == finalidade and existente.modo == modo:
@@ -128,13 +136,15 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esp
                         raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
                 return existente
             raise ErroFIN02("CHAVE_REUTILIZADA")
+        if ensaio and pedido.pagamentos.exists():
+            raise ErroFIN02("OBRIGACAO_JA_RESERVADA")
         if pedido.pagamentos.filter(obrigacao__isnull=True).exists():
             raise ErroFIN02("LEGADO_FINANCEIRO_NAO_CONVERTIVEL")
         if pedido.pagamentos.filter(ocupa_obrigacao=True).exists():
             raise ErroFIN02("OBRIGACAO_JA_RESERVADA")
         if pedido.situacao not in ("awaiting_payment", "pending"):
             raise ErroFIN02("PEDIDO_INELEGIVEL")
-        validar_condicoes_comerciais(pedido)
+        validar_condicoes_comerciais(pedido, adapter=adapter)
         anuncio, produto = _bloquear_anuncio_e_produto(pedido.anuncio_id)
         agora = timezone.now()
         validar_reserva(pedido, produto, anuncio, agora)

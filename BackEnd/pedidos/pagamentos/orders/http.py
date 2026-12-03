@@ -57,7 +57,7 @@ class ClienteOrders:
     def __init__(self, transporte, token, *, origem=ORIGEM_API):
         if origem != ORIGEM_API or urlsplit(origem).scheme != "https":
             raise ErroOrders("ORDERS_ORIGEM_NAO_PERMITIDA")
-        if getattr(transporte, "sem_rede", None) is not True:
+        if not self._transporte_permitido(transporte):
             raise ErroOrders("FIN03_EXIGE_HTTP_SIMULADO")
         if not isinstance(token, str) or not 1 <= len(token) <= 4096 or any(c.isspace() for c in token):
             raise ErroOrders("ORDERS_CONFIGURACAO_INVALIDA")
@@ -65,9 +65,12 @@ class ClienteOrders:
         self._token = token
         self.origem = origem
 
+    def _transporte_permitido(self, transporte):
+        return getattr(transporte, "sem_rede", None) is True
+
     def executar(self, metodo, caminho, *, dados=None, chave=None):
         fora_de_transacao()
-        if getattr(self.transporte, "sem_rede", None) is not True:
+        if not self._transporte_permitido(self.transporte):
             raise ErroOrders("FIN03_EXIGE_HTTP_SIMULADO")
         if metodo not in ("GET", "POST") or not caminho.startswith("/v1/orders") or "#" in caminho:
             raise ErroOrders("ORDERS_REQUISICAO_INVALIDA")

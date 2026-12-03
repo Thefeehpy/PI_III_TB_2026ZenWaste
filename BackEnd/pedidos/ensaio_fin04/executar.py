@@ -19,9 +19,12 @@ def executar():
     parser.add_argument("--system-id", required=True)
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--perfil", choices=PERFIS, default="fin04")
-    parser.add_argument("acao", choices=("preparar", "servir", "check", "test", "evento", "revisar", "auditar"))
+    parser.add_argument("acao", choices=("preparar", "servir", "servir-orders", "check", "test", "evento", "revisar", "auditar"))
     parser.add_argument("args", nargs="*")
     op = parser.parse_args()
+    oficial = op.acao == "servir-orders"
+    if oficial and (op.perfil != "fin05" or len(op.args) != 1):
+        parser.error("servir-orders requer o perfil fin05 e o caminho do manifesto sem segredos")
     perfil = PERFIS[op.perfil]
     endereco_pg = perfil.endereco_pg
     permitido = ("127.0.0.1", perfil.porta_pg)
@@ -54,7 +57,7 @@ def executar():
 
     with ExitStack() as guardas:
         guardas.enter_context(patch("psycopg2.connect", protegido))
-        if op.perfil == "fin05":
+        if op.perfil == "fin05" and not oficial:
             guardas.enter_context(patch("socket.socket.connect", rede_local(socket.socket.connect)))
             guardas.enter_context(patch("socket.socket.connect_ex", rede_local(socket.socket.connect_ex)))
             guardas.enter_context(patch("socket.getaddrinfo", resolver_local))
@@ -98,6 +101,10 @@ def executar():
                 dados.preparar(int(op.args[0]) if op.args else 0)
             elif op.acao == "servir":
                 call_command("runserver", f"127.0.0.1:{perfil.porta_django}", use_reloader=False)
+            elif oficial:
+                from .servir_orders import servir
+
+                servir(Path(op.args[0]), perfil.porta_django)
             elif op.acao == "check":
                 call_command("check")
                 call_command("makemigrations", "pedidos", check=True, dry_run=True)

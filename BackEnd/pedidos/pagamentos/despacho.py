@@ -16,7 +16,7 @@ from .efeitos import aplicar_material
 from .persistencia import bloquear_tentativa, registrar, snapshot_pedido, validar_condicoes_comerciais, validar_reserva
 
 
-def _reservar(tentativa_id, operacao, agora, snapshot_esperado=None):
+def _reservar(tentativa_id, operacao, agora, snapshot_esperado=None, adapter=None):
     with transaction.atomic():
         pedido, obrigacao, t = bloquear_tentativa(tentativa_id)
         d = DespachoPagamento.objects.select_for_update().get(tentativa=t, operacao=operacao)
@@ -38,7 +38,7 @@ def _reservar(tentativa_id, operacao, agora, snapshot_esperado=None):
             if (obrigacao.snapshot_sha256 != snapshot_esperado
                     or digest(snapshot_pedido(pedido, produto.empresa_id)) != snapshot_esperado):
                 raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
-            validar_condicoes_comerciais(pedido)
+            validar_condicoes_comerciais(pedido, adapter=adapter)
             validar_reserva(pedido, produto, anuncio, agora)
         recuperar = d.tentativas > 0
         d.tentativas += 1
@@ -115,7 +115,7 @@ def executar_despacho(tentativa_id, adapter, *, operacao="criar", agora=None, sn
     if operacao not in ("criar", "cancelar"):
         raise ErroFIN02("OPERACAO_INVALIDA")
     inicio = agora or timezone.now()
-    d, token, c, recuperar = _reservar(tentativa_id, operacao, inicio, snapshot_esperado)
+    d, token, c, recuperar = _reservar(tentativa_id, operacao, inicio, snapshot_esperado, adapter)
     if token is None:
         return TentativaPagamento.objects.get(pk=tentativa_id)
     try:

@@ -149,15 +149,18 @@ class AdapterOrdersSimulado:
         estado = EstadoFinanceiro(c, SituacaoFinanceira.SESSAO_CRIADA, "orders_sessao")
         return SessaoCheckout(estado, RecursoFinanceiro(TipoRecursoFinanceiro.ORDER, order, self.proveniencia), url)
 
+    def _corpo_criacao(self, contexto):
+        valor = format(Decimal(contexto.obrigacao.valor_centavos) / 100, ".2f")
+        return {"type": "online", "processing_mode": "manual", "total_amount": valor,
+            "external_reference": contexto.referencia_externa,
+            "items": [{"title": "Lote de material ZenWaste", "quantity": 1, "unit_price": valor}],
+            "config": {"online": {"retries": {"allowed": False}}}}
+
     def criar_sessao(self, contexto):
         fora_de_transacao()
         self.validar_contexto(contexto)
         validar_chave(contexto.chave_idempotencia)
-        valor = format(Decimal(contexto.obrigacao.valor_centavos) / 100, ".2f")
-        dados = {"type": "online", "processing_mode": "manual", "total_amount": valor,
-            "external_reference": contexto.referencia_externa,
-            "items": [{"title": "Lote de material ZenWaste", "quantity": 1, "unit_price": valor}],
-            "config": {"online": {"retries": {"allowed": False}}}}
+        dados = self._corpo_criacao(contexto)
         resposta = self.cliente.executar("POST", "/v1/orders", dados=dados, chave=contexto.chave_idempotencia)
         return self._sessao(resposta, contexto, exigir_url=True)
 
