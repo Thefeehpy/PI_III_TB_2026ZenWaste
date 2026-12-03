@@ -7,17 +7,18 @@ from django.utils import timezone
 
 from anuncios.models import Reserva
 from pedidos.models import DespachoPagamento, TentativaPagamento
+from pedidos.servicos import _bloquear_anuncio_e_produto
 
 from .conciliacao import conciliar_consulta, guardar_sessao
 from .contratos import (ErroFIN02, LEASE_SEGUNDOS, MAX_TENTATIVAS, RecursoMockDesconhecido,
-                        contexto, fora_de_transacao, validar_adapter)
+                        contexto, digest, fora_de_transacao, validar_adapter)
 from .efeitos import aplicar_material
-from .persistencia import bloquear_tentativa, registrar
+from .persistencia import bloquear_tentativa, registrar, snapshot_pedido, validar_condicoes_comerciais, validar_reserva
 
 
-def _reservar(tentativa_id, operacao, agora):
+def _reservar(tentativa_id, operacao, agora, snapshot_esperado=None):
     with transaction.atomic():
-        pedido, _, t = bloquear_tentativa(tentativa_id)
+        pedido, obrigacao, t = bloquear_tentativa(tentativa_id)
         d = DespachoPagamento.objects.select_for_update().get(tentativa=t, operacao=operacao)
         if d.estado == "concluido":
             return d, None, None, False
@@ -32,6 +33,13 @@ def _reservar(tentativa_id, operacao, agora):
         if operacao == "criar" and d.tentativas == 0 and t.expira_em <= agora:
             _encerrar_sem_envio(pedido, t, "expirado", agora)
             return d, None, None, False
+        if operacao == "criar" and snapshot_esperado is not None:
+            anuncio, produto = _bloquear_anuncio_e_produto(pedido.anuncio_id)
+            if (obrigacao.snapshot_sha256 != snapshot_esperado
+                    or digest(snapshot_pedido(pedido, produto.empresa_id)) != snapshot_esperado):
+                raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
+            validar_condicoes_comerciais(pedido)
+            validar_reserva(pedido, produto, anuncio, agora)
         recuperar = d.tentativas > 0
         d.tentativas += 1
         d.estado = "enviando"
@@ -97,13 +105,13 @@ def _falhar(despacho_id, token, codigo, agora):
         t.save(update_fields=["financeiro_situacao", "situacao", "conciliacao"])
 
 
-def executar_despacho(tentativa_id, adapter, *, operacao="criar", agora=None):
+def executar_despacho(tentativa_id, adapter, *, operacao="criar", agora=None, snapshot_esperado=None):
     fora_de_transacao()
     validar_adapter(adapter)
     if operacao not in ("criar", "cancelar"):
         raise ErroFIN02("OPERACAO_INVALIDA")
-    agora = agora or timezone.now()
-    d, token, c, recuperar = _reservar(tentativa_id, operacao, agora)
+    inicio = agora or timezone.now()
+    d, token, c, recuperar = _reservar(tentativa_id, operacao, inicio, snapshot_esperado)
     if token is None:
         return TentativaPagamento.objects.get(pk=tentativa_id)
     try:
@@ -123,10 +131,10 @@ def executar_despacho(tentativa_id, adapter, *, operacao="criar", agora=None):
         if t.conciliacao in ("divergencia", "conflito_de_fatos"):
             raise ErroFIN02("SESSAO_DIVERGENTE")
         consulta = adapter.consultar(c)
-        t = conciliar_consulta(tentativa_id, consulta, agora=agora)
+        t = conciliar_consulta(tentativa_id, consulta, agora=agora or timezone.now())
     except Exception as erro:
         codigo = erro.codigo if isinstance(erro, ErroFIN02) else "RESULTADO_INDETERMINADO"
-        _falhar(d.pk, token, codigo, agora)
+        _falhar(d.pk, token, codigo, agora or timezone.now())
         raise ErroFIN02(codigo) from None
     codigo = ""
     if t.confirmacao_id:
