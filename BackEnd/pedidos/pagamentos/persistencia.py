@@ -93,14 +93,16 @@ def validar_condicoes_comerciais(pedido):
         raise ErroFIN02("PRECONDICAO_COMERCIAL_INVALIDA") from None
 
 
-def criar_intencao(pedido_id, empresa, chave, *, modo="MOCK", finalidade="material"):
+def criar_intencao(pedido_id, empresa, chave, *, modo="MOCK", finalidade="material", snapshot_esperado=None):
     try:
-        return _criar_intencao(pedido_id, empresa, chave, modo=modo, finalidade=finalidade)
+        return _criar_intencao(
+            pedido_id, empresa, chave, modo=modo, finalidade=finalidade, snapshot_esperado=snapshot_esperado,
+        )
     except IntegrityError:
         raise ErroFIN02("CHAVE_OU_RECURSO_JA_RESERVADO") from None
 
 
-def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade):
+def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esperado):
     validar_modo(modo)
     fora_de_transacao()
     identificador(chave)
@@ -113,6 +115,11 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade):
         existente = pedido.pagamentos.filter(chave_idempotencia=chave).select_related("obrigacao").first()
         if existente:
             if existente.obrigacao_id and existente.finalidade == finalidade:
+                if snapshot_esperado is not None:
+                    _, produto = _bloquear_anuncio_e_produto(pedido.anuncio_id)
+                    sha = digest(snapshot_pedido(pedido, produto.empresa_id))
+                    if snapshot_esperado != sha or existente.obrigacao.snapshot_sha256 != sha:
+                        raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
                 return existente
             raise ErroFIN02("CHAVE_REUTILIZADA")
         if pedido.pagamentos.filter(obrigacao__isnull=True).exists():
@@ -127,6 +134,8 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade):
         validar_reserva(pedido, produto, anuncio, agora)
         snapshot = snapshot_pedido(pedido, produto.empresa_id)
         sha = digest(snapshot)
+        if snapshot_esperado is not None and snapshot_esperado != sha:
+            raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
         if pedido.snapshot_financeiro_sha256 and pedido.snapshot_financeiro_sha256 != sha:
             raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
         obrigacao, _ = ObrigacaoPagamento.objects.get_or_create(pedido=pedido, finalidade=finalidade, defaults={

@@ -1,4 +1,4 @@
-import { ErroCheckout, type RevisaoCheckout, type SessaoCheckout, type EstadoCheckout, type ComandoCheckout, type TransporteCheckout } from "./contrato";
+import { ErroCheckout, permiteConectado, permiteDemo, type RevisaoCheckout, type SessaoCheckout, type EstadoCheckout, type ComandoCheckout, type TransporteCheckout } from "./contrato";
 
 const objeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const texto = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 1024;
@@ -26,9 +26,10 @@ export function validarSessao(v: unknown, revisao: RevisaoCheckout): SessaoCheck
   return v as unknown as SessaoCheckout;
 }
 export function validarEstado(v: unknown, revisao: RevisaoCheckout): EstadoCheckout {
-  if (!objeto(v) || v.pedido_id !== revisao.pedido_id || v.snapshot_digest !== revisao.snapshot_digest
+  if (!objeto(v) || v.pedido_id !== revisao.pedido_id || !digest(v.snapshot_digest)
       || !dinheiro(v.valor_confirmado_centavos) || !data(v.ultima_conferencia)
       || !Array.isArray(v.pendencias) || !v.pendencias.every(texto)) throw invalido();
+  if (v.snapshot_digest !== revisao.snapshot_digest) throw new ErroCheckout("REVISAO_ALTERADA", 409);
   if (v.tentativa !== null) validarSessao(v.tentativa, revisao);
   return v as unknown as EstadoCheckout;
 }
@@ -74,10 +75,18 @@ export function destinoCheckout(t: SessaoCheckout, empresaDemo?: string, origem 
   try { u = new URL(t.checkout_url, origem); } catch { throw new ErroCheckout("URL_INVALIDA"); }
   if (u.username || u.password || u.hash) throw new ErroCheckout("URL_INVALIDA");
   if (t.modo === "MOCK") {
-    if (!empresaDemo || !(import.meta.env.DEV || import.meta.env.MODE === "test") || u.origin !== origem
-        || u.pathname !== `/checkout/hospedado/simulador/${encodeURIComponent(t.tentativa_id)}`
-        || u.searchParams.get("demo") !== empresaDemo || [...u.searchParams.keys()].join() !== "demo") throw new ErroCheckout("URL_INVALIDA");
-    return u.pathname + u.search;
+    if (u.origin !== origem) throw new ErroCheckout("URL_INVALIDA");
+    const tentativa = encodeURIComponent(t.tentativa_id);
+    if (empresaDemo) {
+      if (!permiteDemo() || u.pathname !== `/checkout/hospedado/simulador/${tentativa}`
+          || u.searchParams.get("demo") !== empresaDemo || [...u.searchParams.keys()].join() !== "demo") throw new ErroCheckout("URL_INVALIDA");
+      return u.pathname + u.search;
+    }
+    const pedido = encodeURIComponent(t.pedido_id);
+    if (!permiteConectado() || u.pathname !== `/checkout/hospedado/pedido/${pedido}/simulador/${tentativa}` || u.search) {
+      throw new ErroCheckout("URL_INVALIDA");
+    }
+    return u.pathname;
   }
   if (u.protocol !== "https:" || u.origin !== "https://www.mercadopago.com.br" || !u.pathname.startsWith("/checkout/")) throw new ErroCheckout("URL_INVALIDA");
   return u.href;
