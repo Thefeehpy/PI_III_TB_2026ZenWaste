@@ -44,6 +44,7 @@ export function CheckoutShell({
   description,
   backTo = "/marketplace",
   backLabel = "Voltar ao marketplace",
+  steps = ["Sua compra", "Pagamento", "Confirmação"],
   children,
 }: {
   step: number;
@@ -51,6 +52,7 @@ export function CheckoutShell({
   description: string;
   backTo?: string;
   backLabel?: string;
+  steps?: readonly [string, string, string];
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -88,7 +90,7 @@ export function CheckoutShell({
           aria-label="Etapas da compra"
           className="mb-8 grid grid-cols-3 overflow-hidden rounded-2xl border border-border bg-card/80 p-2 sm:p-3"
         >
-          {["Sua compra", "Pagamento", "Confirmação"].map((label, index) => (
+          {steps.map((label, index) => (
             <li
               key={label}
               aria-current={step === index + 1 ? "step" : undefined}
