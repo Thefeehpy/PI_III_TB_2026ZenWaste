@@ -19,7 +19,7 @@ describe("relatório ambiental", () => {
   it("exibe dados indisponíveis sem inventar um valor de emissões", async () => {
     render(<RelatorioESG />);
     await screen.findByText("Empresa A · Todo o período");
-    expect(screen.getAllByText("Não calculado")).toHaveLength(2);
+    expect(screen.getAllByText("Não calculado").filter(el => !el.closest(".esg-impressao"))).toHaveLength(2);
     expect(screen.getAllByText(/não comprova reaproveitamento/i).length).toBeGreaterThan(0);
   });
 
@@ -55,5 +55,26 @@ describe("relatório ambiental", () => {
     render(<RelatorioESG />);
     await screen.findByText(/primeiro cadastre um produto ativo/i);
     expect(screen.getByRole("button", { name: /novo registro/i }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("não apresenta como calculada uma estimativa legada sem fonte no novo motor", async () => {
+    vi.mocked(requisitar).mockResolvedValue({
+      ...relatorio,
+      resumo: { ...relatorio.resumo, registros: 1, co2_evitado_kg: "20", registros_com_fator_evitado: 1 },
+      analise: {
+        versao_metodologica: "zenwaste-declaracoes-v1",
+        indicadores: [
+          { id: "massa_declarada", valor: "1" },
+          { id: "emissao_evitada", valor: null },
+          { id: "emissao_transporte", valor: null },
+        ],
+        cobertura: { registros: 1, com_fator_evitado: 0, percentual_fator_evitado: "0", com_fator_transporte: 0, percentual_fator_transporte: "0", possiveis_duplicatas: 0 },
+        evolucao_mensal: [], categorias: [], comparacao: null, indisponiveis: [], limitacoes: [],
+      },
+    });
+    render(<RelatorioESG />);
+    await screen.findByText("Empresa A · Todo o período");
+    expect(screen.queryByText("20 kg CO₂e")).toBeNull();
+    expect(screen.getAllByText("Não calculado").filter(el => !el.closest(".esg-impressao"))).toHaveLength(2);
   });
 });
