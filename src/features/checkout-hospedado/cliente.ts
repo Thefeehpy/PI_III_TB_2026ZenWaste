@@ -54,6 +54,10 @@ export function criarClienteCheckout(transporte: TransporteCheckout, empresa: st
       if (sessao.tentativa_id !== id) throw invalido();
       return sessao;
     },
+    async sincronizar(r: RevisaoCheckout, signal: AbortSignal) {
+      const caminho = `/fin05/orders/${encodeURIComponent(r.pedido_id)}/consultar/`;
+      return validarEstado(await transporte({ metodo: "POST", caminho, signal }), r);
+    },
   };
 }
 export type ClienteCheckout = ReturnType<typeof criarClienteCheckout>;

@@ -30,6 +30,10 @@ class RecursoMockDesconhecido(ErroFIN02):
 def validar_adapter(adapter):
     # Implementação selecionada/injetada pelo servidor, nunca pelo navegador.
     from .orders.adapter import AdapterOrdersSimulado
+    from .orders.ensaio import AdapterOrdersEnsaio
+    if type(adapter) is AdapterOrdersEnsaio:
+        adapter.validar_ensaio()
+        return
     mock = getattr(adapter, "modo", None) == "MOCK"
     orders = type(adapter) is AdapterOrdersSimulado and adapter.modo == "MERCADO_PAGO_HOMOLOG"
     if not (mock or orders) or getattr(adapter, "sem_rede", None) is not True:

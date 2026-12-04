@@ -8,7 +8,7 @@ import { CheckoutShell, PaymentPanel } from "@/components/payment/CheckoutUI";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatMoney, formatQuantity } from "@/lib/payment";
 import { criarClienteCheckout, destinoCheckout, situacaoPagamento, type ClienteCheckout } from "./cliente";
-import { permiteConectado, permiteDemo, type CenarioDemo } from "./contrato";
+import { ErroCheckout, permiteConectado, permiteDemo, permiteOrders, type CenarioDemo } from "./contrato";
 import { limparIntencaoDemo } from "./intencao";
 import { transporteCheckoutApi } from "./transporte-api";
 import { mensagemCheckout, useCheckoutHospedado } from "./use-checkout";
@@ -44,7 +44,7 @@ function AcessoConectado() {
         event.preventDefault();
         navigate(`${raiz}/pedido/${encodeURIComponent(pedido.trim().toLowerCase())}`);
       }}>
-        <p className="text-sm text-muted-foreground">{auth.user?.razaoSocial} · checkout MOCK local</p>
+        <p className="text-sm text-muted-foreground">{auth.user?.razaoSocial} · {permiteOrders() ? "checkout de teste" : "checkout MOCK local"}</p>
         <label className="block text-sm" htmlFor="pedido-hospedado">Identificador do pedido</label>
         <input id="pedido-hospedado" className={select} required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           value={pedido} onChange={event => definirPedido(event.target.value)} autoComplete="off"/>
@@ -94,18 +94,27 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
   const [erroRedirect, definirErroRedirect] = useState("");
   const [escolha, escolher] = useState("aguardando"), [retornando, retornar] = useState(false);
   const r = f.revisao, e = f.estado, t = e?.tentativa;
+  const orders = !demo && permiteOrders();
   const urlPedido = (status = false) => demo ? caminhoPedido(empresa, status) :
     `${raiz}/pedido/${encodeURIComponent(pedido)}${status ? "/status" : ""}`;
   const replay = t && f.intencao && r?.replay_permitido && ["sessao_criada", "indeterminado"].includes(t.situacao);
-  const situacao = e ? situacaoPagamento(e) : null;
+  const observada = e ? situacaoPagamento(e) : null;
+  const situacao = orders && observada === "confirmado" ? "conciliacao" : observada;
   let destino: string | null = null;
-  if (t?.modo === "MOCK" && t.checkout_url && situacao === "aguardando") {
+  if (t?.checkout_url && situacao === "aguardando" && t.modo === (orders ? "MERCADO_PAGO_HOMOLOG" : "MOCK")) {
     try { destino = destinoCheckout(t, demo ? empresa : undefined); } catch { /* URL não vira ação navegável. */ }
   }
   const ir = () => {
     try {
-      if (t?.modo !== "MOCK") return;
-      nav(destinoCheckout(t, demo ? empresa : undefined));
+      if (!destino || t?.modo !== (orders ? "MERCADO_PAGO_HOMOLOG" : "MOCK")) return;
+      const url = destinoCheckout(t, demo ? empresa : undefined);
+      if (orders) {
+        const externo = new URL(url);
+        const orderId = externo.searchParams.get("order_id") ?? "";
+        if (externo.pathname !== "/checkout/v1/redirect" || [...externo.searchParams.keys()].join() !== "order_id"
+            || !/^ORDTST[a-zA-Z0-9]{5,97}$/.test(orderId)) throw new ErroCheckout("URL_INVALIDA");
+        window.location.assign(url);
+      } else nav(url);
     }
     catch (erro) { definirErroRedirect(mensagemCheckout(erro)); }
   };
@@ -137,7 +146,7 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
     backTo={raiz} backLabel={demo ? "Escolher outro cenário de demonstração" : "Escolher outro pedido"}>
     {demo ? <><AvisoDemo/><div className="mb-6 flex flex-wrap items-center justify-between gap-3"><Badge variant="secondary">Empresa {empresa} · fictícia</Badge>
       {!simulador && <label className="text-sm">Trocar empresa fictícia<select aria-label="Trocar empresa fictícia" className={select} value={empresa} onChange={event => nav(caminhoPedido(event.target.value, acompanhando))}><option value="A">Empresa A</option><option value="B">Empresa B</option></select></label>}</div>
-    </> : <Badge className="mb-6" variant="outline">Ensaio conectado · ambiente MOCK</Badge>}
+    </> : <Badge className="mb-6" variant="outline">{orders ? "Ensaio Checkout Pro · teste" : "Ensaio conectado · ambiente MOCK"}</Badge>}
     {acompanhando && <p className="mb-5 rounded-lg border bg-muted/40 p-4 text-sm">O estado abaixo vem de uma nova consulta {demo ? "ao serviço simulado" : "à API do ZenWaste"}.</p>}
     {f.carregando && <Aviso titulo="Consultando pedido"><p>Aguarde a revisão e o estado da tentativa.</p></Aviso>}
     {(f.erro || erroRedirect) && <Aviso titulo="Consulta indisponível" erro><p>{f.erro || erroRedirect}</p><Button variant="outline" onClick={() => { definirErroRedirect(""); f.atualizar(); }}>Atualizar revisão e consultar status</Button></Aviso>}
@@ -157,11 +166,11 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
           <p className="text-sm text-muted-foreground">A confirmação depende da conciliação no servidor.</p>}
           <Button disabled={retornando} className="min-h-11 w-full" onClick={() => void voltar()}>Simular retorno à aplicação<ArrowRight className="h-4 w-4" aria-hidden="true"/></Button>
         </div>}</> : <div className="space-y-5">
-          {situacao && <Aviso titulo={titulos[situacao]}><p>{situacao === "confirmado" ? (demo ? "A confirmação foi registrada pela fixture do serviço." : "A conciliação registrou o pagamento fictício do material.") : situacao === "conciliacao" ? "A tentativa permanece registrada enquanto faltam evidências." : situacao === "expirado" ? "A sessão venceu. Consulte a revisão para acompanhar o pedido." : t ? "Sua sessão está pronta. Você pode continuar no checkout local ou consultar novamente." : "Revise o material antes de preparar o checkout."}</p></Aviso>}
-          {t && <p className="break-all text-xs text-muted-foreground">Tentativa: {t.tentativa_id} · Ambiente MOCK</p>}
-          {((!t && e) || replay) && <Button className="min-h-11 w-full" disabled={f.ocupada || (!demo && !r.replay_permitido)} onClick={() => void f.criarOuRecuperar()}>{f.ocupada ? "Consultando e preparando…" : f.intencao ? "Recuperar mesma intenção" : demo ? "Preparar checkout simulado" : "Iniciar checkout MOCK"}<ArrowRight className="h-4 w-4" aria-hidden="true"/></Button>}
-          {t?.checkout_url && situacao === "aguardando" && <><Button disabled={!destino || f.ocupada} className="min-h-11 w-full" onClick={ir}>Ir ao checkout local simulado<ExternalLink className="h-4 w-4" aria-hidden="true"/></Button>{!destino && <p role="alert" className="text-sm text-destructive">Endereço de checkout não autorizado. Consulte o status para continuar com segurança.</p>}</>}
-          <Button variant="outline" className="min-h-11 w-full" disabled={f.ocupada} onClick={f.atualizar}><RefreshCw className="h-4 w-4" aria-hidden="true"/>Consultar pagamento</Button>
+          {situacao && <Aviso titulo={titulos[situacao]}><p>{situacao === "confirmado" ? (demo ? "A confirmação foi registrada pela fixture do serviço." : "A conciliação registrou o pagamento fictício do material.") : situacao === "conciliacao" ? "A tentativa permanece registrada enquanto faltam evidências." : situacao === "expirado" ? "A sessão venceu. Consulte a revisão para acompanhar o pedido." : t ? "Sua sessão está pronta. Você pode continuar no checkout ou consultar novamente." : "Revise o material antes de preparar o checkout."}</p></Aviso>}
+          {t && <p className="break-all text-xs text-muted-foreground">Tentativa: {t.tentativa_id} · {orders ? "Teste Mercado Pago" : "Ambiente MOCK"}</p>}
+          {((!t && e) || replay) && <Button className="min-h-11 w-full" disabled={f.ocupada || (!demo && !r.replay_permitido)} onClick={() => void f.criarOuRecuperar()}>{f.ocupada ? "Consultando e preparando…" : f.intencao ? "Recuperar mesma intenção" : demo ? "Preparar checkout simulado" : orders ? "Iniciar checkout de teste" : "Iniciar checkout MOCK"}<ArrowRight className="h-4 w-4" aria-hidden="true"/></Button>}
+          {t?.checkout_url && situacao === "aguardando" && <><Button disabled={!destino || f.ocupada} className="min-h-11 w-full" onClick={ir}>{orders ? "Ir ao checkout de teste" : "Ir ao checkout local simulado"}<ExternalLink className="h-4 w-4" aria-hidden="true"/></Button>{!destino && <p role="alert" className="text-sm text-destructive">Endereço de checkout não autorizado. Consulte o status para continuar com segurança.</p>}</>}
+          <Button variant="outline" className="min-h-11 w-full" disabled={f.ocupada} onClick={orders && t ? () => void f.sincronizar() : f.atualizar}><RefreshCw className="h-4 w-4" aria-hidden="true"/>Consultar pagamento</Button>
           {!acompanhando && <Button variant="ghost" className="w-full" asChild><Link to={urlPedido(true)}>Abrir acompanhamento</Link></Button>}
           {acompanhando && <Button variant="ghost" className="w-full" asChild><Link to={urlPedido()}>Voltar à revisão</Link></Button>}
           <p className="text-xs leading-relaxed text-muted-foreground">A mesma intenção é preservada neste navegador. Recarregar ou voltar do checkout não cria outra cobrança.</p>

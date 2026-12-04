@@ -32,4 +32,6 @@ export class ErroCheckout extends Error {
   constructor(public codigo: string, public status = 0) { super(codigo); }
 }
 export const permiteDemo = () => import.meta.env.DEV || import.meta.env.MODE === "test";
-export const permiteConectado = () => import.meta.env.DEV && import.meta.env.VITE_FIN04_CHECKOUT_MOCK === "true";
+export const permiteOrders = () => import.meta.env.VITE_FIN05_CHECKOUT_ORDERS === "true"
+  && import.meta.env.VITE_API_URL === "/api" && window.location.protocol === "https:";
+export const permiteConectado = () => permiteOrders() || (import.meta.env.DEV && import.meta.env.VITE_FIN04_CHECKOUT_MOCK === "true");

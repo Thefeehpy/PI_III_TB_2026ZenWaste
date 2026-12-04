@@ -181,6 +181,11 @@ def selecionar_cotacao(empresa, pedido_id, entrada, chave):
 
 def validar_pagamento(pedido):
     exigir_homologacao()
+    validar_cotacao_para_pagamento(pedido)
+
+
+def validar_cotacao_para_pagamento(pedido):
+    """Pré-condições da cotação, após a seleção do ambiente de pagamento."""
     t = pedido.transporte
     if pedido.situacao == "paid":
         return  # O replay de um pagamento confirmado continua idempotente.

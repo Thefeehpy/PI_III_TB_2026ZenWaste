@@ -98,5 +98,25 @@ export function useCheckoutHospedado(cliente: ClienteCheckout, empresa: string, 
       if (aceita()) definir(v => ({ ...v, estado: null, ocupada: false, erro: mensagemCheckout(erro), intencao: true }));
     } finally { if (atual.current === chave) lock.current = false; }
   };
-  return { ...(s.chave === chave ? s : inicial()), criarOuRecuperar, atualizar: () => atualizar(v => v+1) };
+  const sincronizar = async () => {
+    if (lock.current || s.chave !== chave || !s.revisao || s.estado?.tentativa?.modo !== "MERCADO_PAGO_HOMOLOG") return;
+    lock.current = true;
+    const abort = new AbortController();
+    controle.current?.abort();
+    controle.current = abort;
+    const token = obterTokenAutenticacao();
+    const aceita = () => montado.current && atual.current === chave && !abort.signal.aborted && token === obterTokenAutenticacao();
+    definir(v => ({ ...v, erro: null, ocupada: true }));
+    try {
+      const estado = await cliente.sincronizar(s.revisao, abort.signal);
+      if (estado.tentativa?.tentativa_id !== s.estado.tentativa.tentativa_id) throw new ErroCheckout("TENTATIVA_DIVERGENTE", 409);
+      if (aceita()) definir(v => ({ ...v, estado, ocupada: false }));
+    } catch (erro) {
+      if (aceita()) definir(v => ({ ...v, estado: null, erro: mensagemCheckout(erro), ocupada: false }));
+    } finally {
+      if (atual.current === chave) lock.current = false;
+    }
+  };
+
+  return { ...(s.chave === chave ? s : inicial()), criarOuRecuperar, sincronizar, atualizar: () => atualizar(v => v+1) };
 }
