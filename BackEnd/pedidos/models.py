@@ -60,6 +60,11 @@ class Pedido(models.Model):
     reserva_expira_em = models.DateTimeField(db_column="reserva_expira_em", db_index=True)
     cancelamento_solicitado = models.BooleanField(db_column="cancelamento_solicitado", default=False)
     pago_em = models.DateTimeField(db_column="pago_em", null=True, blank=True)
+    financeiro_versao = models.PositiveSmallIntegerField(null=True, default=None)
+    snapshot_financeiro = models.JSONField(null=True, default=None)
+    snapshot_financeiro_sha256 = models.CharField(max_length=64, blank=True, default="")
+    reserva_financeira_protegida = models.BooleanField(default=False)
+    material_cumprido = models.BooleanField(default=False)
     criado_em = models.DateTimeField(db_column="criado_em", auto_now_add=True)
     atualizado_em = models.DateTimeField(db_column="atualizado_em", auto_now=True)
 
@@ -67,6 +72,12 @@ class Pedido(models.Model):
         db_table = "pedidos_order"
         ordering = ['-criado_em']
         constraints = [
+            models.CheckConstraint(condition=(models.Q(financeiro_versao__isnull=True, snapshot_financeiro__isnull=True,
+                snapshot_financeiro_sha256="", reserva_financeira_protegida=False, material_cumprido=False)
+                | (models.Q(financeiro_versao=2, snapshot_financeiro__isnull=False) & ~models.Q(snapshot_financeiro_sha256=""))),
+                name="fin02_pedido_contexto_valido"),
+            models.CheckConstraint(condition=models.Q(reserva_financeira_protegida=False) | models.Q(financeiro_versao=2,
+                material_cumprido=False, situacao__in=["awaiting_payment", "pending"]), name="fin02_reserva_protegida_valida"),
             models.UniqueConstraint(
                 fields=['empresa_compradora', 'chave_idempotencia_criacao'],
                 name='pedido_chave_criacao_unica_por_compradora',
@@ -152,6 +163,21 @@ class TentativaPagamento(models.Model):
     final_cartao = models.CharField(db_column="cartao_final", max_length=4, blank=True)
     pix_copia_cola = models.TextField(db_column="pix_copia_cola", blank=True)
     pix_expira_em = models.DateTimeField(db_column="pix_expira_em", null=True, blank=True)
+    obrigacao = models.ForeignKey("ObrigacaoPagamento", null=True, default=None, on_delete=models.PROTECT, related_name="tentativas")
+    modo = models.CharField(max_length=32, default="desconhecido")
+    ambiente = models.CharField(max_length=16, default="desconhecido")
+    finalidade = models.CharField(max_length=16, default="", blank=True)
+    moeda = models.CharField(max_length=3, default="", blank=True)
+    conta_recebedora_ref = models.CharField(max_length=128, default="", blank=True)
+    aplicacao_ref = models.CharField(max_length=128, default="", blank=True)
+    referencia_externa = models.CharField(max_length=128, default="", blank=True)
+    contexto_sha256 = models.CharField(max_length=64, default="", blank=True)
+    expira_em = models.DateTimeField(null=True, default=None)
+    financeiro_situacao = models.CharField(max_length=32, default="", blank=True)
+    conciliacao = models.CharField(max_length=32, default="", blank=True)
+    ocupa_obrigacao = models.BooleanField(default=False)
+    confirmacao = models.ForeignKey("RegistroFinanceiro", null=True, default=None, on_delete=models.PROTECT, related_name="confirmacoes_aceitas")
+    checkpoint = models.ForeignKey("RegistroFinanceiro", null=True, default=None, on_delete=models.PROTECT, related_name="checkpoints_aceitos")
     criado_em = models.DateTimeField(db_column="criado_em", auto_now_add=True)
     atualizado_em = models.DateTimeField(db_column="atualizado_em", auto_now=True)
 
@@ -159,6 +185,16 @@ class TentativaPagamento(models.Model):
         db_table = "pedidos_paymentattempt"
         ordering = ['-criado_em']
         constraints = [
+            models.UniqueConstraint(fields=["obrigacao"], condition=models.Q(ocupa_obrigacao=True), name="fin02_tentativa_responsavel_unica"),
+            models.UniqueConstraint(fields=["provedor", "ambiente", "conta_recebedora_ref", "aplicacao_ref", "referencia_externa"],
+                condition=models.Q(obrigacao__isnull=False), name="fin02_referencia_externa_unica"),
+            models.UniqueConstraint(fields=["provedor", "ambiente", "conta_recebedora_ref", "aplicacao_ref", "chave_idempotencia"],
+                condition=models.Q(obrigacao__isnull=False), name="fin02_chave_namespace_unica"),
+            models.CheckConstraint(condition=models.Q(obrigacao__isnull=True, ocupa_obrigacao=False) | (
+                models.Q(obrigacao__isnull=False, modo="MOCK", ambiente="mock", provedor="mock", moeda="BRL", valor_centavos__gt=0, expira_em__isnull=False)
+                & ~models.Q(referencia_externa="") & ~models.Q(contexto_sha256="")
+                & ~models.Q(conta_recebedora_ref="") & ~models.Q(aplicacao_ref="")
+                & models.Q(finalidade__in=["material", "frete"])), name="fin02_tentativa_contexto_valido"),
             models.UniqueConstraint(
                 fields=['pedido', 'chave_idempotencia'],
                 name='pagamento_chave_unica_por_pedido',
@@ -186,6 +222,21 @@ class EventoWebhook(models.Model):
         blank=True,
     )
     processado = models.BooleanField(db_column="processado", default=False)
+    financeiro_versao = models.PositiveSmallIntegerField(null=True, default=None)
+    modo = models.CharField(max_length=32, default="desconhecido")
+    ambiente = models.CharField(max_length=16, default="desconhecido")
+    conta_recebedora_ref = models.CharField(max_length=128, blank=True, default="")
+    aplicacao_ref = models.CharField(max_length=128, blank=True, default="")
+    topico = models.CharField(max_length=32, blank=True, default="")
+    recurso_tipo = models.CharField(max_length=16, blank=True, default="")
+    recurso_identificador = models.CharField(max_length=128, blank=True, default="")
+    referencia_externa = models.CharField(max_length=128, blank=True, default="")
+    conteudo_sha256 = models.CharField(max_length=64, blank=True, default="")
+    estado = models.CharField(max_length=24, default="legado")
+    codigo_erro = models.CharField(max_length=64, blank=True, default="")
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    lease_token = models.UUIDField(null=True, default=None)
+    lease_ate = models.DateTimeField(null=True, default=None)
     recebido_em = models.DateTimeField(db_column="recebido_em", auto_now_add=True)
 
     class Meta:
@@ -193,9 +244,113 @@ class EventoWebhook(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['provedor', 'identificador_externo'],
+                condition=models.Q(financeiro_versao__isnull=True),
                 name='webhook_evento_unico_por_provedor',
             ),
+            models.UniqueConstraint(fields=["provedor", "ambiente", "conta_recebedora_ref", "aplicacao_ref", "topico", "identificador_externo"],
+                condition=models.Q(financeiro_versao=2), name="fin02_inbox_namespace_unico"),
+            models.CheckConstraint(condition=models.Q(financeiro_versao__isnull=True) | (
+                models.Q(financeiro_versao=2, modo="MOCK", ambiente="mock", provedor="mock")
+                & ~models.Q(conta_recebedora_ref="") & ~models.Q(aplicacao_ref="") & ~models.Q(topico="")
+                & ~models.Q(recurso_identificador="") & ~models.Q(conteudo_sha256="")), name="fin02_inbox_contexto_valido"),
         ]
 
     def __str__(self):
         return f"{self.provedor}:{self.identificador_externo}"
+
+
+class ObrigacaoPagamento(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pedido = models.ForeignKey(Pedido, on_delete=models.PROTECT, related_name="obrigacoes_financeiras")
+    finalidade = models.CharField(max_length=16)
+    pagadora = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name="obrigacoes_a_pagar")
+    recebedora = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name="obrigacoes_a_receber")
+    valor_centavos = models.PositiveBigIntegerField()
+    moeda = models.CharField(max_length=3, default="BRL")
+    snapshot = models.JSONField()
+    snapshot_sha256 = models.CharField(max_length=64)
+    snapshot_versao = models.CharField(max_length=32, default="zw-int-snapshot-v1")
+    revisao = models.PositiveBigIntegerField(default=0)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["pedido", "finalidade"], name="fin02_obrigacao_pedido_finalidade"),
+            models.CheckConstraint(condition=models.Q(valor_centavos__gt=0, moeda="BRL", finalidade__in=["material", "frete"])
+                & ~models.Q(pagadora=models.F("recebedora")), name="fin02_obrigacao_valida"),
+        ]
+
+
+class RecursoPagamento(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tentativa = models.ForeignKey(TentativaPagamento, on_delete=models.PROTECT, related_name="recursos_financeiros")
+    provedor = models.CharField(max_length=40)
+    ambiente = models.CharField(max_length=16)
+    conta_recebedora_ref = models.CharField(max_length=128)
+    aplicacao_ref = models.CharField(max_length=128)
+    tipo = models.CharField(max_length=16)
+    identificador = models.CharField(max_length=128)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provedor", "ambiente", "conta_recebedora_ref", "aplicacao_ref", "tipo", "identificador"], name="fin02_recurso_namespace_unico"),
+            models.CheckConstraint(condition=models.Q(tipo__in=["sessao", "order", "preference", "payment", "refund", "chargeback"])
+                & ~models.Q(identificador=""), name="fin02_recurso_tipo_valido"),
+        ]
+
+
+class DespachoPagamento(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tentativa = models.ForeignKey(TentativaPagamento, on_delete=models.PROTECT, related_name="despachos_financeiros")
+    operacao = models.CharField(max_length=16, default="criar")
+    estado = models.CharField(max_length=24, default="novo")
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    lease_token = models.UUIDField(null=True, default=None)
+    lease_ate = models.DateTimeField(null=True, default=None)
+    proxima_tentativa_em = models.DateTimeField(null=True, default=None)
+    codigo_erro = models.CharField(max_length=64, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tentativa", "operacao"], name="fin02_despacho_operacao_unica"),
+            models.CheckConstraint(condition=models.Q(operacao__in=["criar", "cancelar"]), name="fin02_operacao_valida"),
+        ]
+
+
+class RegistroFinanceiro(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    obrigacao = models.ForeignKey(ObrigacaoPagamento, null=True, on_delete=models.PROTECT, related_name="registros")
+    tentativa = models.ForeignKey(TentativaPagamento, null=True, on_delete=models.PROTECT, related_name="registros_financeiros")
+    inbox = models.ForeignKey(EventoWebhook, null=True, on_delete=models.PROTECT, related_name="registros_financeiros")
+    recurso = models.ForeignKey(RecursoPagamento, null=True, on_delete=models.PROTECT, related_name="registros")
+    tipo = models.CharField(max_length=24)
+    sha256 = models.CharField(max_length=64)
+    dados = models.JSONField()
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tentativa", "tipo", "sha256"], condition=models.Q(tentativa__isnull=False), name="fin02_registro_idempotente"),
+            models.UniqueConstraint(fields=["inbox", "tipo", "sha256"], condition=models.Q(tentativa__isnull=True), name="fin02_registro_orfao_unico"),
+            models.CheckConstraint(condition=models.Q(tipo__in=["observacao", "confirmacao", "posterior", "checkpoint", "auditoria"]), name="fin02_registro_tipo_valido"),
+        ]
+
+
+class EfeitoComercialPagamento(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    obrigacao = models.OneToOneField(ObrigacaoPagamento, on_delete=models.PROTECT, related_name="efeito")
+    tentativa = models.ForeignKey(TentativaPagamento, on_delete=models.PROTECT, related_name="efeitos_financeiros")
+    confirmacao = models.ForeignKey(RegistroFinanceiro, on_delete=models.PROTECT, related_name="efeitos")
+    movimentacao = models.OneToOneField("produtos.MovimentacaoEstoque", null=True, on_delete=models.PROTECT)
+    estado = models.CharField(max_length=16, default="pendente")
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    codigo_erro = models.CharField(max_length=64, blank=True, default="")
+    aplicado_em = models.DateTimeField(null=True, default=None)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(estado__in=["pendente", "falha", "excecao"], movimentacao__isnull=True, aplicado_em__isnull=True)
+                | models.Q(estado="aplicado", movimentacao__isnull=False, aplicado_em__isnull=False), name="fin02_efeito_estado_valido"),
+        ]
