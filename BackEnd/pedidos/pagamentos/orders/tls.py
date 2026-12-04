@@ -6,7 +6,7 @@ import ssl
 from urllib.parse import urlsplit
 
 from ..contratos import fora_de_transacao
-from .http import ErroOrders, LIMITE_BYTES, RespostaHTTP, TIMEOUT_SEGUNDOS
+from .http import ErroOrders, LIMITE_BYTES, RespostaHTTP, TIMEOUT_SEGUNDOS, json_limitado
 
 
 HOST_ORDERS = "api.mercadopago.com"
@@ -14,6 +14,9 @@ HOST_ORDERS = "api.mercadopago.com"
 
 class TransporteOrdersTLS:
     sem_rede = False
+
+    def __init__(self, observar_criacao=None):
+        self.observar_criacao = observar_criacao
 
     def requisitar(self, metodo, url, *, cabecalhos, corpo, timeout, limite_bytes):
         fora_de_transacao()
@@ -32,7 +35,23 @@ class TransporteOrdersTLS:
             conexao.request(metodo, caminho, body=corpo, headers=cabecalhos)
             resposta = conexao.getresponse()
             espera = resposta.getheader("Retry-After")
+            observar = self.observar_criacao if criacao else None
+            if observar and resposta.status == 201:
+                observar(201, "ORDERS_CREDENCIAL_ACEITA")
             dados = resposta.read(limite_bytes + 1) if resposta.status in (200, 201) else b""
+            if observar and resposta.status != 201:
+                codigo = "ORDERS_HTTP_SEM_201"
+                if resposta.status in (400, 401, 403, 422):
+                    try:
+                        erro = json_limitado(resposta.read(limite_bytes + 1))
+                        erros = erro.get("errors", [])
+                        if (erro.get("code") == "invalid_credentials" or erro.get("error") == "invalid_credentials"
+                                or (isinstance(erros, list) and any(isinstance(item, dict)
+                                    and item.get("code") == "invalid_credentials" for item in erros))):
+                            codigo = "ORDERS_INVALID_CREDENTIALS"
+                    except ErroOrders:
+                        pass
+                observar(resposta.status, codigo)
             if len(dados) > limite_bytes:
                 raise ErroOrders("ORDERS_TAMANHO_INVALIDO")
             return RespostaHTTP(resposta.status, dados, {"Retry-After": espera} if espera else {})

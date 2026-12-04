@@ -2,9 +2,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
 import json
+from pathlib import Path
 import ssl
+from tempfile import TemporaryDirectory
 from threading import Barrier
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -14,6 +16,7 @@ from django.utils import timezone
 
 from fretes.models import CotacaoFrete
 from fretes.test_integracao import CenarioFretes
+from pedidos.ensaio_fin04.servir_orders import conferir_recebedora, ler_autorizacao
 from pedidos.fluxo_frete import criar_transporte
 from pedidos.models import DespachoPagamento, EventoWebhook, TentativaPagamento
 from pedidos.pagamentos.orders.adapter import ConfiguracaoOrders
@@ -24,6 +27,34 @@ from .fake import HTTPOrdersFake, SEGREDO, TOKEN, assinatura
 
 
 class ContratoTLS(SimpleTestCase):
+    @patch("pedidos.pagamentos.orders.tls.http.client.HTTPSConnection")
+    def test_registra_201_mesmo_com_corpo_perdido_e_nunca_repete_post(self, conectar):
+        observar = Mock()
+        conexao = conectar.return_value
+        resposta = conexao.getresponse.return_value
+        resposta.status = 201
+        resposta.read.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            TransporteOrdersTLS(observar).requisitar(
+                "POST", "https://api.mercadopago.com/v1/orders", cabecalhos={}, corpo=b"{}",
+                timeout=10, limite_bytes=1024,
+            )
+        observar.assert_called_once_with(201, "ORDERS_CREDENCIAL_ACEITA")
+        conexao.request.assert_called_once()
+
+    @patch("pedidos.pagamentos.orders.tls.http.client.HTTPSConnection")
+    def test_invalid_credentials_so_repassa_codigo_fixo(self, conectar):
+        observar = Mock()
+        resposta = conectar.return_value.getresponse.return_value
+        resposta.status = 401
+        resposta.read.return_value = b'{"errors":[{"code":"invalid_credentials","message":"valor-ficticio"}]}'
+        retorno = TransporteOrdersTLS(observar).requisitar(
+            "POST", "https://api.mercadopago.com/v1/orders", cabecalhos={}, corpo=b"{}", timeout=10, limite_bytes=1024,
+        )
+        observar.assert_called_once_with(401, "ORDERS_INVALID_CREDENTIALS")
+        self.assertEqual(retorno.corpo, b"")
+        conectar.return_value.request.assert_called_once()
+
     @patch("pedidos.pagamentos.orders.tls.http.client.HTTPSConnection")
     def test_tls_conexao_fixa_sem_seguir_redirect(self, conectar):
         c = conectar.return_value
@@ -56,6 +87,44 @@ class ContratoTLS(SimpleTestCase):
             transporte.requisitar("GET", "https://api.mercadopago.com/v1/orders", **opcoes)
         resposta.read.assert_called_once_with(5)
         conectar.return_value.close.assert_called_once()
+
+
+class AutorizacaoCredencialEnsaio(SimpleTestCase):
+    def test_autorizacao_nao_e_confirmacao_antecipada(self):
+        agora = timezone.now()
+        dados = {"pedido_id": str(uuid4()), "compradora_id": "11111111", "vendedora_id": "22222222",
+                 "conta_compradora_teste": "33333333", "conta_recebedora_teste": "44444444",
+                 "aplicacao_id": "55555555", "origem_zenwaste": "https://fin05.example.test",
+                 "inicio": agora.isoformat(), "fim": (agora + timedelta(minutes=30)).isoformat(),
+                 "registro_painel_teste": "autorizacao-operador", "credencial_teste_orders_confirmada": False}
+        with TemporaryDirectory() as pasta:
+            manifesto = Path(pasta) / "manifesto.json"
+            manifesto.write_text(json.dumps(dados), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ler_autorizacao(manifesto)
+            dados["verificacao_unica_orders_autorizada"] = True
+            manifesto.write_text(json.dumps(dados), encoding="utf-8")
+            _, lido = ler_autorizacao(manifesto)
+            self.assertIs(lido["credencial_teste_orders_confirmada"], False)
+            dados["credencial_teste_orders_confirmada"] = True
+            manifesto.write_text(json.dumps(dados), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ler_autorizacao(manifesto)
+
+    @patch("pedidos.ensaio_fin04.servir_orders.HTTPSConnection")
+    def test_exige_recebedora_id_site_e_tag_de_teste(self, conectar):
+        config = ConfiguracaoOrders("empresa-fixture", "44444444", "55555555", TOKEN, SEGREDO)
+        resposta = conectar.return_value.getresponse.return_value
+        resposta.status = 200
+        conta = {"id": 44444444, "site_id": "MLB", "tags": ["test_user"]}
+        resposta.read.return_value = json.dumps(conta).encode()
+        conferir_recebedora(config)
+        self.assertEqual(conectar.call_args.args, ("api.mercadolibre.com",))
+        self.assertEqual(conectar.return_value.request.call_args.args, ("GET", "/users/me"))
+        for valores in ({"id": 99}, {"site_id": "MLA"}, {"tags": []}):
+            resposta.read.return_value = json.dumps({**conta, **valores}).encode()
+            with self.assertRaisesMessage(ErroOrders, "FIN05_RECEBEDORA_TESTE_NAO_COMPROVADA"):
+                conferir_recebedora(config)
 
 
 class FluxosEnsaioOrders(CenarioFretes, TransactionTestCase):
