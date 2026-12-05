@@ -1,4 +1,4 @@
-import { Bell, ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, TrendingUp, ShoppingBag, LogOut, Truck, Leaf } from "lucide-react";
+import { Bell, ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, LogOut, Truck, Leaf } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -27,11 +27,6 @@ const dashboardItems = [
   { title: "MTR Inteligente", url: "/dashboard/mtr", icon: ClipboardCheck },
   { title: "Meus Anúncios", url: "/dashboard/ads", icon: Megaphone },
   { title: "Criar Anúncio", url: "/dashboard/create-ad", icon: PlusCircle },
-];
-
-const externalItems = [
-  { title: "Marketplace", url: "/marketplace", icon: ShoppingBag },
-  { title: "Bolsa de Valores", url: "/market-intelligence", icon: TrendingUp },
 ];
 
 export function AppSidebar() {
@@ -68,24 +63,6 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               {dashboardItems.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton asChild isActive={isActive(item.url)}>
-                    <NavLink to={item.url} end className="hover:bg-sidebar-accent/50" activeClassName="bg-sidebar-accent text-sidebar-primary font-medium">
-                      <item.icon className="mr-2 h-4 w-4" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Ambiente Externo</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {externalItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild isActive={isActive(item.url)}>
                     <NavLink to={item.url} end className="hover:bg-sidebar-accent/50" activeClassName="bg-sidebar-accent text-sidebar-primary font-medium">
