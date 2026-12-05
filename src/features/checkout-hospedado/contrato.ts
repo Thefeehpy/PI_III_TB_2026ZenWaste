@@ -1,0 +1,34 @@
+/** Proposta FIN-00 refinada para fixtures FIN-04. Endpoints ainda não publicados. */
+export interface RevisaoCheckout {
+  pedido_id: string; empresa_id: string; numero: string;
+  item: { nome: string; quantidade: string; unidade: string };
+  material_centavos: number; moeda: "BRL";
+  recebedora: { id: string; nome: string } | null;
+  frete: { valor_centavos: number | null; descricao: string };
+  snapshot_digest: string; replay_permitido: boolean;
+}
+export type SituacaoSessao = "sessao_criada" | "pendente" | "indeterminado" | "confirmado" | "expirado";
+export interface SessaoCheckout {
+  tentativa_id: string; pedido_id: string; finalidade: "material";
+  modo: "MOCK" | "MERCADO_PAGO_HOMOLOG"; moeda: "BRL"; valor_centavos: number;
+  snapshot_digest: string; situacao: SituacaoSessao; expira_em: string;
+  checkout_url: string | null; redirect_confirmado: boolean;
+  conciliacao_pendente: boolean; recibo_id: string | null;
+}
+export interface EstadoCheckout {
+  pedido_id: string; snapshot_digest: string; tentativa: SessaoCheckout | null;
+  valor_confirmado_centavos: number; ultima_conferencia: string; pendencias: string[];
+}
+export interface ComandoCheckout { finalidade: "material"; snapshot_digest: string }
+export interface IntencaoLocal { chave: string; comando: ComandoCheckout; tentativa_id: string | null }
+export interface RequisicaoCheckout {
+  metodo: "GET" | "POST"; caminho: string; signal: AbortSignal;
+  cabecalhos?: Record<string, string>; corpo?: ComandoCheckout;
+}
+export type TransporteCheckout = (requisicao: RequisicaoCheckout) => Promise<unknown>;
+export type CenarioDemo = "normal" | "resposta_perdida" | "sem_id" | "conflito" | "expirado" | "indisponivel" | "url_invalida";
+
+export class ErroCheckout extends Error {
+  constructor(public codigo: string, public status = 0) { super(codigo); }
+}
+export const permiteDemo = () => import.meta.env.DEV || import.meta.env.MODE === "test";
