@@ -68,11 +68,12 @@ export default function Inventory() {
               </div>
             </div>
             <Button
+              translate="no"
               onClick={() => setModalOpen(true)}
               className="h-12 shrink-0 gap-2 rounded-2xl px-5"
             >
               <Plus className="h-4 w-4" />
-              Cadastrar item
+              Cadastrar estoque
             </Button>
           </div>
         </CardContent>

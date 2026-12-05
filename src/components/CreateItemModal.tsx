@@ -10,7 +10,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useEstoque } from "@/contexts/InventoryContext";
 import { tiposResiduos } from "@/constants/catalogos";
@@ -19,6 +18,8 @@ interface CreateItemModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
+
+const classeSeletor = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50";
 
 const initialForm = {
   name: "",
@@ -32,7 +33,7 @@ export function CreateItemModal({ open, onOpenChange }: CreateItemModalProps) {
   const [salvando, definirSalvando] = useState(false);
   const [erroCadastro, definirErroCadastro] = useState<string | null>(null);
   const cadastroEmAndamento = useRef(false);
-  const seletorTipo = useRef<HTMLButtonElement>(null);
+  const seletorTipo = useRef<HTMLSelectElement>(null);
   const { cadastrarItem } = useEstoque();
   const { toast } = useToast();
 
@@ -40,7 +41,7 @@ export function CreateItemModal({ open, onOpenChange }: CreateItemModalProps) {
     e.preventDefault();
     if (cadastroEmAndamento.current) return;
     if (!form.type) {
-      definirErroCadastro("Selecione o tipo de resíduo antes de cadastrar o item.");
+      definirErroCadastro("Selecione o tipo de material antes de cadastrar o estoque.");
       seletorTipo.current?.focus();
       return;
     }
@@ -74,10 +75,15 @@ export function CreateItemModal({ open, onOpenChange }: CreateItemModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={(aberto) => { if (!salvando) onOpenChange(aberto); }}>
-      <DialogContent className="max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] gap-0 overflow-y-auto overscroll-contain rounded-lg p-0 sm:max-w-2xl" closeLabel="Fechar cadastro">
+      <DialogContent
+        translate="no"
+        className="max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] gap-0 overflow-y-auto overscroll-contain rounded-lg p-0 sm:max-w-2xl"
+        overlayClassName="bg-black/40"
+        closeLabel="Fechar cadastro"
+      >
         <div className="border-b border-border bg-muted/40 px-6 py-6">
           <DialogHeader className="text-left">
-            <DialogTitle className="text-2xl">Cadastrar item de estoque</DialogTitle>
+            <DialogTitle className="text-2xl">Cadastrar estoque</DialogTitle>
             <DialogDescription className="max-w-xl leading-6">
               Crie um novo item para começar a controlar saldo e movimentações operacionais.
             </DialogDescription>
@@ -87,23 +93,26 @@ export function CreateItemModal({ open, onOpenChange }: CreateItemModalProps) {
         <form onSubmit={handleSubmit} className="space-y-6 p-6">
           <div className="grid gap-4 md:grid-cols-[1.2fr_0.8fr]">
             <div className="space-y-2">
-              <Label htmlFor="name">Nome do resíduo</Label>
+              <Label htmlFor="name">Nome do material</Label>
               <Input id="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="tipo-residuo-cadastro">Tipo de resíduo</Label>
-              <Select value={form.type} onValueChange={(value) => { setForm({ ...form, type: value }); definirErroCadastro(null); }}>
-                <SelectTrigger id="tipo-residuo-cadastro" ref={seletorTipo} aria-required="true">
-                  <SelectValue placeholder="Selecione o tipo" />
-                </SelectTrigger>
-                <SelectContent>
-                  {tiposResiduos.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {type}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="tipo-residuo-cadastro">Tipo de material</Label>
+              <select
+                id="tipo-residuo-cadastro"
+                ref={seletorTipo}
+                className={classeSeletor}
+                value={form.type}
+                aria-required="true"
+                disabled={salvando}
+                onChange={(event) => {
+                  setForm({ ...form, type: event.target.value });
+                  definirErroCadastro(null);
+                }}
+              >
+                <option value="" disabled>Selecione o tipo</option>
+                {tiposResiduos.map((tipo) => <option key={tipo} value={tipo}>{tipo}</option>)}
+              </select>
             </div>
           </div>
 
@@ -123,17 +132,18 @@ export function CreateItemModal({ open, onOpenChange }: CreateItemModalProps) {
             </div>
             <div className="space-y-2">
               <Label htmlFor="unidade-item-cadastro">Unidade</Label>
-              <Select value={form.unit} onValueChange={(value) => setForm({ ...form, unit: value })}>
-                <SelectTrigger id="unidade-item-cadastro">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="kg">kg</SelectItem>
-                  <SelectItem value="ton">ton</SelectItem>
-                  <SelectItem value="L">Litros</SelectItem>
-                  <SelectItem value="un">Unidades</SelectItem>
-                </SelectContent>
-              </Select>
+              <select
+                id="unidade-item-cadastro"
+                className={classeSeletor}
+                value={form.unit}
+                disabled={salvando}
+                onChange={(event) => setForm({ ...form, unit: event.target.value })}
+              >
+                <option value="kg">kg</option>
+                <option value="ton">ton</option>
+                <option value="L">Litros</option>
+                <option value="un">Unidades</option>
+              </select>
             </div>
           </div>
 
@@ -149,7 +159,7 @@ export function CreateItemModal({ open, onOpenChange }: CreateItemModalProps) {
               Cancelar
             </Button>
             <Button type="submit" disabled={salvando}>
-              {salvando ? "Cadastrando..." : "Cadastrar item"}
+              <span>{salvando ? "Cadastrando..." : "Cadastrar estoque"}</span>
             </Button>
           </DialogFooter>
         </form>

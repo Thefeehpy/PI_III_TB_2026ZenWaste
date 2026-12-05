@@ -70,7 +70,7 @@ test("uma consulta vazia bem-sucedida apresenta a orientação de cadastro", asy
   await page.goto("/dashboard/inventory", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Nenhum item cadastrado no estoque" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Cadastrar item", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Cadastrar estoque", exact: true })).toBeEnabled();
 });
 
 test("a falha no histórico preserva os produtos consultados", async ({ page }) => {
@@ -83,4 +83,38 @@ test("a falha no histórico preserva os produtos consultados", async ({ page }) 
   await expect(page.getByRole("alert")).toContainText("Histórico temporariamente indisponível.");
   await expect(page.getByRole("button", { name: "Ver detalhes do item" })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Nenhum item cadastrado no estoque" })).toHaveCount(0);
+});
+
+test("seleciona o tipo e cadastra estoque no tema escuro", async ({ page }) => {
+  await prepararSessao(page);
+  await page.addInitScript(() => localStorage.setItem("zenwaste-theme", "dark"));
+  const erros: string[] = [];
+  const envios: unknown[] = [];
+  page.on("pageerror", (erro) => erros.push(erro.message));
+  await page.route("**/api/inventory/items/", (rota) => {
+    if (rota.request().method() !== "POST") return rota.fallback();
+    envios.push(rota.request().postDataJSON());
+    return rota.fulfill({
+      status: 201,
+      json: { item: { ...item, id: "novo-item", name: "Vidro de teste", quantity: 1.25, availableQuantity: 1.25, committedQuantity: 0 } },
+    });
+  });
+
+  await page.goto("/dashboard/inventory", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+  await expect(page.getByRole("button", { name: "Ver detalhes do item" })).toBeVisible();
+  await page.getByRole("button", { name: "Cadastrar estoque", exact: true }).click();
+  const dialogo = page.getByRole("dialog", { name: "Cadastrar estoque" });
+  await expect(dialogo).toHaveAttribute("translate", "no");
+  await expect(page.getByText("Controle de Estoque", { exact: true })).toBeVisible();
+  await expect(page.locator(".fixed.inset-0[data-state=open]")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.4)");
+  await dialogo.getByLabel("Nome do material").fill("Vidro de teste");
+  await dialogo.getByLabel("Tipo de material").selectOption("Vidro Industrial");
+  await dialogo.getByLabel("Saldo inicial").fill("1.25");
+  await dialogo.getByRole("button", { name: "Cadastrar estoque", exact: true }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByText("Vidro de teste", { exact: true })).toBeVisible();
+  expect(envios).toEqual([{ name: "Vidro de teste", type: "Vidro Industrial", quantity: 1.25, unit: "kg" }]);
+  expect(erros).toEqual([]);
 });
