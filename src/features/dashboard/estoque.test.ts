@@ -22,7 +22,7 @@ function item(entrada: Partial<ItemEstoque>): ItemEstoque {
 }
 
 describe("estoque por material na Visão geral", () => {
-  it("soma kg e toneladas do mesmo material e estima apenas o saldo disponível", () => {
+  it("inclui cada item, mesmo sem saldo, e soma somente a massa disponível", () => {
     const resumo = resumirEstoque([
       item({}),
       item({ id: "2", name: "Sucata de alumínio ", quantity: 0.8, availableQuantity: 0.7, unit: "ton" }),
@@ -32,9 +32,12 @@ describe("estoque por material na Visão geral", () => {
     expect(resumo).toMatchObject({
       produtosComSaldo: 2,
       massaDisponivelKg: 1200,
-      materiais: [{ quantidade: 1200, unidade: "kg", estimativa: 1008000 }],
+      materiais: [
+        { chave: "2", quantidade: 700, unidade: "kg", estimativa: 588000 },
+        { chave: "1", quantidade: 500, unidade: "kg", estimativa: 420000 },
+        { chave: "3", quantidade: 0, unidade: "kg", estimativa: 0 },
+      ],
     });
-    expect(resumo.materiais).toHaveLength(1);
   });
 
   it("preserva unidades sem conversão de massa e omite preços por kg para elas", () => {

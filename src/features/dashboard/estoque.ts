@@ -37,41 +37,25 @@ interface MaterialEstoque {
 }
 
 export function resumirEstoque(itens: ItemEstoque[]) {
-  const grupos = new Map<string, Omit<MaterialEstoque, "estimativa">>();
   let produtosComSaldo = 0;
   let massaDisponivelKg = 0;
 
-  for (const item of itens) {
-    if (item.availableQuantity <= 0) continue;
-
-    produtosComSaldo += 1;
+  const materiais = itens.map((item): MaterialEstoque => {
     const fator = unidadeDeMassa(item.unit);
-    const unidade = fator === null ? item.unit.trim() : "kg";
     const quantidade = item.availableQuantity * (fator ?? 1);
+    if (item.availableQuantity > 0) produtosComSaldo += 1;
     if (fator !== null) massaDisponivelKg += quantidade;
 
-    const chave = JSON.stringify([normalizar(item.name), normalizar(item.type), normalizar(unidade)]);
-    const grupo = grupos.get(chave);
-    if (grupo) {
-      grupo.quantidade += quantidade;
-    } else {
-      grupos.set(chave, {
-        chave,
-        nome: item.name,
-        tipo: item.type,
-        quantidade,
-        unidade,
-        massa: fator !== null,
-      });
-    }
-  }
-
-  const materiais = Array.from(grupos.values(), (grupo): MaterialEstoque => {
-    const descricao = normalizar(grupo.tipo + " " + grupo.nome);
+    const descricao = normalizar(item.type + " " + item.name);
     const precoPorKg = precosDemonstrativosPorKg.find(([categoria]) => categoria.test(descricao))?.[1] ?? 1.15;
     return {
-      ...grupo,
-      estimativa: grupo.massa ? calculateTotal(precoPorKg, grupo.quantidade) : null,
+      chave: item.id,
+      nome: item.name,
+      tipo: item.type,
+      quantidade,
+      unidade: fator === null ? item.unit.trim() : "kg",
+      massa: fator !== null,
+      estimativa: fator === null ? null : calculateTotal(precoPorKg, quantidade),
     };
   }).sort((a, b) => {
     if (a.massa && b.massa) return b.quantidade - a.quantidade;

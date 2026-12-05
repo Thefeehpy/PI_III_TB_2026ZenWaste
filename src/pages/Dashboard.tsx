@@ -22,7 +22,6 @@ const rotas = {
   criarAnuncio: "/dashboard/create-ad",
 };
 
-const limiteMateriais = 5;
 const limiteAtividades = 3;
 
 interface IndicadorDados {
@@ -116,11 +115,8 @@ export default function Dashboard() {
   const historicoDisponivel = !estoque.carregando && !estoque.erroMovimentacoes;
 
   const { materiais, produtosComSaldo, massaDisponivelKg } = resumirEstoque(estoqueDisponivel ? estoque.itens : []);
-  const materiaisVisiveis = materiais.slice(0, limiteMateriais);
-  const temMaisMateriais = materiais.length > materiaisVisiveis.length;
-  const materiaisComMassa = materiaisVisiveis.filter(material => material.massa);
-  const subtotalKg = materiaisComMassa.reduce((total, material) => total + material.quantidade, 0);
-  const subtotalEstimado = materiaisComMassa.reduce((total, material) => total + (material.estimativa ?? 0), 0);
+  const temMateriaisEstimados = materiais.some(material => material.estimativa !== null);
+  const totalEstimado = materiais.reduce((total, material) => total + (material.estimativa ?? 0), 0);
 
   const limiteSeteDias = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const movimentosDaSemana = estoque.movimentacoes.filter(movimento => Date.parse(movimento.createdAt) >= limiteSeteDias).length;
@@ -238,17 +234,22 @@ export default function Dashboard() {
             <div className="px-4 sm:px-5">
               <EstadoConsulta carregando={estoque.carregando} erro={estoque.erro} tentarNovamente={() => void estoque.atualizarEstoque()} />
             </div>
-          ) : materiaisVisiveis.length === 0 ? (
-            <p className="border-t px-4 py-6 text-sm text-muted-foreground sm:px-5">Nenhum material com saldo disponível.</p>
+          ) : materiais.length === 0 ? (
+            <p className="border-t px-4 py-6 text-sm text-muted-foreground sm:px-5">Nenhum material cadastrado no estoque.</p>
           ) : (
-            <div className="overflow-hidden rounded-b-lg">
+            <div
+              role="region"
+              aria-labelledby="estoque-material"
+              tabIndex={0}
+              className="max-h-[23rem] overflow-auto overscroll-contain rounded-b-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
               <table className="w-full table-fixed break-words text-sm" aria-describedby="estimativa-material">
                 <colgroup>
                   <col className="w-[40%]" />
                   <col className="w-[25%]" />
                   <col className="w-[35%]" />
                 </colgroup>
-                <thead className="bg-muted/70 text-muted-foreground">
+                <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-2 py-2.5 text-left font-medium sm:px-5">Material</th>
                     <th scope="col" className="px-2 py-2.5 text-right font-medium sm:px-5">Volume disponível</th>
@@ -256,7 +257,7 @@ export default function Dashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {materiaisVisiveis.map(material => (
+                  {materiais.map(material => (
                     <tr key={material.chave}>
                       <th scope="row" className="px-2 py-2.5 text-left font-medium sm:px-5">
                         {material.nome}
@@ -271,14 +272,14 @@ export default function Dashboard() {
                     </tr>
                   ))}
                 </tbody>
-                {materiaisComMassa.length > 0 && (
-                  <tfoot className="border-t bg-accent text-accent-foreground">
+                {temMateriaisEstimados && (
+                  <tfoot className="sticky bottom-0 border-t bg-accent text-accent-foreground">
                     <tr>
                       <th scope="row" className="px-2 py-2.5 text-left font-semibold sm:px-5">
-                        {temMaisMateriais ? "Subtotal exibido" : "Total dos materiais estimados"}
+                        Total dos materiais estimados
                       </th>
-                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-5">{formatarMassa(subtotalKg)}</td>
-                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-5">{formatMoney(subtotalEstimado)}</td>
+                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-5">{formatarMassa(massaDisponivelKg)}</td>
+                      <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-5">{formatMoney(totalEstimado)}</td>
                     </tr>
                   </tfoot>
                 )}
@@ -365,4 +366,3 @@ export default function Dashboard() {
     </div>
   );
 }
-
