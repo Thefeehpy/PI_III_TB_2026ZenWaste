@@ -1,0 +1,11 @@
+{
+  "codigo": "zw-intelligence-v1",
+  "referencia": "2026-12-01T12:00:00-03:00",
+  "atual": {"inicio": "2026-11-01T00:00:00-03:00", "fim": "2026-12-01T00:00:00-03:00", "operacoes": 10, "media": "110", "mediana": "110", "volume": "20"},
+  "anterior": {"inicio": "2026-10-02T00:00:00-03:00", "fim": "2026-11-01T00:00:00-03:00", "operacoes": 10, "media": "100", "mediana": "100", "volume": "30"},
+  "historico_inicio": "2026-09-02T00:00:00-03:00",
+  "pontos_historico": 90,
+  "variacao_percentual": "10",
+  "tendencia": "alta",
+  "situacao_dados": "disponivel"
+}
