@@ -50,7 +50,7 @@ test("CEP preenche destino e coleta própria só é paga após aprovação da ve
     const token=(await login.json()).token;
     const pix=await request.post(api+`/orders/${pedido.id}/pix/`,{data:{},headers:{Authorization:`Bearer ${token}`,"Idempotency-Key":crypto.randomUUID()}});
     expect(pix.status()).toBe(409);
-    await entrar(seller,"vendedora"); await seller.goto("/dashboard/reservations");
+    await entrar(seller,"vendedora"); await seller.goto("/dashboard/coletas");
     let proposta=seller.getByRole("region",{name:"Solicitações de retirada própria"}).locator("article").filter({hasText:pedido.number});
     await expect(proposta).toBeVisible();
     await proposta.getByLabel("Motivo, caso precise recusar o dia").fill("Equipe indisponível neste dia");

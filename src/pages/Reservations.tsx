@@ -33,7 +33,6 @@ import { useChartTheme } from "@/hooks/use-chart-theme";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatInventoryCalendarDate, formatInventoryQuantity } from "@/lib/inventory";
 import { cn } from "@/lib/utils";
-import { SolicitacoesColetaVendedora } from "@/features/retirada/AgendamentoColeta";
 
 type SituacaoReservaExibida = SituacaoExibicaoReserva;
 
@@ -130,7 +129,6 @@ export default function Reservas() {
   return (
     <div className="space-y-8">
       <EstadoConsulta carregando={carregando} erro={erro} tentarNovamente={() => void atualizarReservas()} />
-      <SolicitacoesColetaVendedora aoAtualizar={atualizarReservas} />
       <Card className="relative overflow-hidden rounded-[34px] border-primary/20 bg-[radial-gradient(circle_at_12%_18%,rgba(255,255,255,0.18),transparent_28%),linear-gradient(135deg,#071b18_0%,#0f766e_54%,#35d399_100%)] text-white shadow-[0_26px_76px_rgba(6,95,70,0.24)]">
         <div className="absolute -left-10 top-10 h-44 w-44 rounded-full bg-white/15 blur-3xl" />
         <div className="absolute -right-12 -top-10 h-52 w-52 rounded-full bg-emerald-200/20 blur-3xl" />

@@ -58,7 +58,7 @@ function ItemNotificacao({ item, aoMarcar, ocupada }: { item: Notificacao; aoMar
         {order.delivery === "pickup" && order.pickupStatus === "pending" && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
             <span>A solicitação de coleta precisa da sua resposta.</span>
-            <Button variant="outline" size="sm" asChild><Link to="/dashboard/reservations">Ver solicitações de coleta</Link></Button>
+            <Button variant="outline" size="sm" asChild><Link to="/dashboard/coletas">Ver solicitações de coleta</Link></Button>
           </div>
         )}
       </div>
