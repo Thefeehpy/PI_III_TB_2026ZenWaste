@@ -10,7 +10,7 @@ export function useNotificacoes(page = 1) {
     queryKey: [...chave, page],
     queryFn: ({ signal }) => servicoNotificacoes.listar(page, signal),
     enabled: isAuthenticated && !!user,
-    refetchInterval: 30000,
+    staleTime: 25000,
     refetchOnWindowFocus: true,
     retry: 1,
   });

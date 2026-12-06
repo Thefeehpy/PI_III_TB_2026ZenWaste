@@ -25,10 +25,10 @@ class TestesNotificacoes(TestCase):
         pedido = self.criar_pedido()
         self.assertEqual(pedido.status_code, 201, pedido.data)
         self.assertEqual(self.criar_pedido().data["id"], pedido.data["id"])
-        self.assertEqual(Notificacao.objects.count(), 1)
+        self.assertEqual(Notificacao.objects.filter(tipo="pedido_criado").count(), 1)
         self.assertEqual(self.pagamento(pedido.data["id"]).data["status"], Pedido.Situacao.PAGO)
         self.assertEqual(self.pagamento(pedido.data["id"]).data["status"], Pedido.Situacao.PAGO)
-        self.assertEqual(Notificacao.objects.count(), 2)
+        self.assertEqual(Notificacao.objects.exclude(tipo="atualizacao").count(), 2)
         self.autenticar_como(self.vendedora)
         resposta = self.client.get("/api/notifications/")
         self.assertEqual(resposta.status_code, 200)
@@ -45,7 +45,7 @@ class TestesNotificacoes(TestCase):
         pedido = self.criar_pedido()
         resposta = self.pagamento(pedido.data["id"], "demo_declined_test")
         self.assertEqual(resposta.data["status"], Pedido.Situacao.FALHOU)
-        self.assertEqual(list(Notificacao.objects.values_list("tipo", flat=True)), ["pedido_criado"])
+        self.assertEqual(list(Notificacao.objects.exclude(tipo="atualizacao").values_list("tipo", flat=True)), ["pedido_criado"])
 
     def test_pedido_com_cotacao_de_frete_notifica_vendedora(self):
         resposta = self.client.post("/api/orders/", {
@@ -63,7 +63,7 @@ class TestesNotificacoes(TestCase):
         pedido_id = self.criar_pedido().data["id"]
         resposta = self.client.post(f"/api/orders/{pedido_id}/pix/", {}, format="json", HTTP_IDEMPOTENCY_KEY="pix-notificacao")
         self.assertEqual(resposta.data["status"], Pedido.Situacao.PENDENTE)
-        self.assertEqual(Notificacao.objects.count(), 1)
+        self.assertEqual(Notificacao.objects.filter(tipo="pedido_criado").count(), 1)
         pagamento = TentativaPagamento.objects.get(pedido_id=pedido_id)
         corpo = json.dumps({"eventId": "evt-notificacao", "paymentReference": pagamento.referencia_provedor,
                             "status": "paid", "amountCents": pagamento.valor_centavos}, separators=(",", ":")).encode()
@@ -76,10 +76,10 @@ class TestesNotificacoes(TestCase):
 
     def test_isolamento_e_leitura(self):
         self.criar_pedido()
-        notificacao = Notificacao.objects.get()
-        self.assertEqual(self.client.get("/api/notifications/").data["total"], 0)
+        notificacao = Notificacao.objects.get(tipo="pedido_criado")
+        self.assertEqual(self.client.get("/api/notifications/").data["total"], 1)
         self.assertEqual(self.client.patch(f"/api/notifications/{notificacao.pk}/", {"read": True}, format="json").status_code, 404)
-        self.assertEqual(self.client.post("/api/notifications/read-all/").data["updated"], 0)
+        self.assertEqual(self.client.post("/api/notifications/read-all/").data["updated"], 1)
         self.client.credentials()
         self.assertEqual(self.client.get("/api/notifications/").status_code, 401)
         self.autenticar_como(self.vendedora)

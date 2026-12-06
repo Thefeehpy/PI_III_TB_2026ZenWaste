@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from autenticacao.servicos import VisaoAPIZenWaste, exigir_empresa
 from .models import Notificacao
+from .pendencias import contar_pendencias
 
 
 class LeituraSerializer(serializers.Serializer):
@@ -13,7 +14,26 @@ class LeituraSerializer(serializers.Serializer):
 
 def serializar(notificacao):
     pedido = notificacao.pedido
+    pagamento = notificacao.tipo == "pedido_pago"
+    destino = notificacao.destino
+    if pedido and not destino:
+        if pedido.modalidade_entrega == "pickup":
+            destino = "/dashboard/coletas"
+        else:
+            frete = next(iter(pedido.fretes.all()), None)
+            destino = f"/dashboard/freight-audit?frete={frete.pk}" if frete else "/dashboard/freight-audit"
+    resumo = {
+        "id": str(notificacao.id), "type": notificacao.tipo,
+        "simulated": notificacao.simulada, "createdAt": notificacao.criado_em,
+        "readAt": notificacao.lida_em,
+        "title": notificacao.titulo or ("Pagamento confirmado" if pagamento else "Novo pedido recebido"),
+        "description": notificacao.descricao or (f"Atualização do pedido {pedido.numero}." if pedido else "Atualização da empresa."),
+        "target": destino or "/dashboard",
+    }
+    if pedido is None:
+        return resumo
     return {
+        **resumo,
         "id": str(notificacao.id),
         "type": notificacao.tipo,
         "simulated": notificacao.simulada,
@@ -51,9 +71,10 @@ class ListaNotificacoes(VisaoAPIZenWaste):
         total = consulta.count()
         nao_lidas = consulta.filter(lida_em__isnull=True).count()
         inicio = (pagina - 1) * 20
-        itens = consulta.select_related("pedido__empresa_compradora")[inicio:inicio + 20]
+        itens = consulta.select_related("pedido__empresa_compradora").prefetch_related("pedido__fretes")[inicio:inicio + 20]
         resposta = Response({"items": [serializar(item) for item in itens], "unreadCount": nao_lidas,
-                             "total": total, "page": pagina, "hasNext": inicio + 20 < total})
+                             "total": total, "page": pagina, "hasNext": inicio + 20 < total,
+                             "pendingCounts": contar_pendencias(empresa, request.headers.get("X-MTR-Actor-Token", ""))})
         resposta["Cache-Control"] = "private, no-store"
         return resposta
 

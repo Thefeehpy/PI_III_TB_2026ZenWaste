@@ -4,6 +4,7 @@ from decimal import Decimal
 import hashlib
 import json
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers

@@ -1,6 +1,7 @@
-import { Bell, CalendarClock, ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, LogOut, Truck, Leaf } from "lucide-react";
+import { CalendarClock, ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, LogOut, Truck, Leaf } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useNotificacoes } from "@/hooks/use-notificacoes";
 import { useAuth } from "@/contexts/AuthContext";
 import logo from "@/assets/logo-zenwaste.png";
 import logoIcon from "@/assets/icone-logo.png";
@@ -19,7 +20,6 @@ import {
 
 const dashboardItems = [
   { title: "Visão Geral", url: "/dashboard", icon: LayoutDashboard },
-  { title: "Notificações", url: "/dashboard/notifications", icon: Bell },
   { title: "Estoque", url: "/dashboard/inventory", icon: Package },
   { title: "Relatórios ESG", url: "/dashboard/esg", icon: Leaf },
   { title: "Reservas", url: "/dashboard/reservations", icon: ClipboardCheck },
@@ -31,6 +31,8 @@ const dashboardItems = [
 ];
 
 export function AppSidebar() {
+  const { lista } = useNotificacoes();
+  const modulos: Record<string, string> = { "/dashboard/coletas": "coletas", "/dashboard/freight-audit": "fretes", "/dashboard/mtr": "mtr" };
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();
@@ -66,9 +68,15 @@ export function AppSidebar() {
               {dashboardItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild isActive={isActive(item.url)}>
-                    <NavLink to={item.url} end className="hover:bg-sidebar-accent/50" activeClassName="bg-sidebar-accent text-sidebar-primary font-medium">
+                    <NavLink to={item.url} aria-label={item.title} end className="relative hover:bg-sidebar-accent/50" activeClassName="bg-sidebar-accent text-sidebar-primary font-medium">
                       <item.icon className="mr-2 h-4 w-4" />
                       {!collapsed && <span>{item.title}</span>}
+                      {(lista.data?.pendingCounts?.[modulos[item.url]] ?? 0) > 0 && (
+                        <span role="status" aria-label={`${lista.data!.pendingCounts[modulos[item.url]]} ações pendentes em ${item.title}`}
+                          className={`rounded-full bg-sidebar-primary px-1.5 text-[10px] font-semibold text-sidebar-primary-foreground ${collapsed ? "absolute -right-1 -top-1" : "ml-auto"}`}>
+                          {lista.data!.pendingCounts[modulos[item.url]] > 99 ? "99+" : lista.data!.pendingCounts[modulos[item.url]]}
+                        </span>
+                      )}
                     </NavLink>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

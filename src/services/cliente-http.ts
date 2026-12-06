@@ -88,6 +88,12 @@ export async function requisitar<T>(caminho: string, opcoes: RequestInit = {}): 
     throw new ErroApi("Não foi possível conectar ao sistema. Tente novamente.", 0, { tipo: "transporte", causa: erro });
   }
 
+  if (resposta.ok && caminho.startsWith("/mtr/") && cabecalhos.has("X-MTR-Actor-Token")) {
+    window.dispatchEvent(new CustomEvent("zenwaste:operador-mtr", { detail: cabecalhos.get("X-MTR-Actor-Token") }));
+  }
+  if (resposta.ok && opcoes.method && opcoes.method.toUpperCase() !== "GET") {
+    window.dispatchEvent(new Event("zenwaste:operacao-concluida"));
+  }
   if (resposta.status === 204) return undefined as T;
 
   let dados: unknown;

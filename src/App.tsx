@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Outlet, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -29,6 +29,7 @@ import ClientDeliverySignature from "./pages/ClientDeliverySignature";
 import NotFound from "./pages/NotFound";
 import PaginaMTR from "./features/mtr/PaginaMTR";
 import { PaymentLoading } from "@/components/payment/CheckoutUI";
+import { AtualizacoesNotificacoes } from "@/components/AtualizacoesNotificacoes";
 import { pagamentoIntegrado } from "@/lib/payment-mode";
 
 const Checkout = lazy(() => import("./pages/Checkout"));
@@ -37,7 +38,7 @@ const CheckoutPix = lazy(() => import("./pages/CheckoutPix"));
 const OrderDetails = lazy(() => import("./pages/OrderDetails"));
 const Orders = lazy(() => import("./pages/Orders"));
 const RelatorioESG = lazy(() => import("./pages/RelatorioESG"));
-const Notificacoes = lazy(() => import("./pages/Notificacoes"));
+
 
 const queryClient = new QueryClient();
 
@@ -59,6 +60,7 @@ const App = () => (
               <Toaster />
               <Sonner />
               <BrowserRouter>
+                <AtualizacoesNotificacoes />
                 <Routes>
                   <Route path="/" element={<Index />} />
                   <Route path="/login" element={<Login />} />
@@ -87,7 +89,7 @@ const App = () => (
                       <Route path="inventory" element={<Inventory />} />
                       <Route path="reservations" element={<Reservations />} />
                       <Route path="coletas" element={<Coletas />} />
-                      <Route path="notifications" element={<Suspense fallback={<PaymentLoading />}><Notificacoes /></Suspense>} />
+                      <Route path="notifications" element={<Navigate to="/dashboard?notificacoes=1" replace />} />
                       <Route path="ads" element={<MyAds />} />
                       <Route path="freight-audit" element={<FreightAudit />} />
                       <Route path="mtr" element={<PaginaMTR />} />
