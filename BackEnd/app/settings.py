@@ -22,6 +22,9 @@ if not DEBUG and SECRET_KEY == CHAVE_DESENVOLVIMENTO:
     raise ImproperlyConfigured('Configure ZENWASTE_SECRET_KEY fora do ambiente local.')
 
 ALLOWED_HOSTS = ['127.0.0.1', 'localhost', 'testserver']
+HOST_RENDER = os.getenv('RENDER_EXTERNAL_HOSTNAME', '').strip()
+if HOST_RENDER:
+    ALLOWED_HOSTS.append(HOST_RENDER)
 
 
 # Aplicativos e componentes do projeto.
