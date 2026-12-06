@@ -84,6 +84,17 @@ class CatalogosMTR(VisaoMTR):
         return Response(data)
 
 
+class CatalogosLocaisMTR(VisaoMTR):
+    def get(self,request,id):
+        from mtr.catalogos_locais import consultar
+        r=s.rascunho_da_empresa(self.empresa,id)
+        try:pagina=int(request.query_params.get('pagina','1'))
+        except ValueError:raise s.ErroMTR('PAGINA_INVALIDA','Informe uma pagina valida.',400) from None
+        return Response(consultar(r,request.query_params.get('operacao',''),
+            busca=request.query_params.get('busca',''),pagina=pagina,
+            residuo=request.query_params.get('residuo',''),estado=request.query_params.get('estado','')))
+
+
 class ResponsavelMTR(VisaoMTR):
     throttle_classes=[LimiteSessaoOperador]
     def post(self,request):

@@ -143,7 +143,10 @@ def revisar_ambiental(empresa,rascunho_id,dados,op,*,piloto_independente=False):
     if DespachoSIGOR.objects.filter(rascunho=r).exists(): raise ErroMTR('DESPACHO_EXISTENTE','Retome a intenção existente; não crie outra referência.')
     if not isinstance(dados.get('vinculos'),dict) or set(dados['vinculos'])!=set(PAPEIS): raise ErroMTR('PARTICIPANTES_NECESSARIOS','Selecione as três unidades ambientais.',422)
     conf=dados.get('confirmacoes')
-    if not isinstance(conf,dict) or set(conf)!=CONFIRMACOES or any(v is not True for v in conf.values()): raise ErroMTR('CONFIRMACOES_NECESSARIAS','Confirme participantes, classificação, quantidade, tratamento, condicionais e ambiente.',422)
+    from mtr.preenchimento import conferir_quantidade,quantidade_divergente
+    esperadas=CONFIRMACOES | ({'divergencia_quantidade'} if quantidade_divergente(r) else set())
+    if not isinstance(conf,dict) or set(conf)!=esperadas or any(v is not True for v in conf.values()): raise ErroMTR('CONFIRMACOES_NECESSARIAS','Confirme participantes, classificação, quantidade, tratamento, condicionais e ambiente.',422)
+    conferir_quantidade(r,conf)
     vinculos={}
     # Mesmo ordenamento de locks em revisao, revogacao e despacho: empresa, operador,
     # rascunho, vinculos ordenados por UUID e despacho.

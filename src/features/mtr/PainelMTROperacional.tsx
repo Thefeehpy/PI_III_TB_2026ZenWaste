@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeletorResiduo } from "./SeletorResiduo";
+import { ComplementoComercialMTR } from "./ComplementoComercialMTR";
 import { OrientacaoMTR } from "./OrientacaoMTR";
 import { ResponsavelMTR } from "./ResponsavelMTR";
 import { FilaMTR } from "./FilaMTR";
@@ -44,6 +45,7 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
   const [itens, setItens] = useState<ItemCatalogo[]>([]); const [busca, setBusca] = useState(""); const [buscando, setBuscando] = useState(false);
   const [identificacao, setPessoa] = useState<Identificacao | null>(null);
   const [checks, setChecks] = useState<boolean[]>(confirma.map(() => false));
+  const [confirmouDivergencia,setConfirmouDivergencia]=useState(false);
   const [modo, setModo] = useState<"SIMULACAO" | "HOMOLOGACAO">("SIMULACAO"); const [cenario, setCenario] = useState("sucesso");
   const [pendente, setPendente] = useState<Pendente | null>(() => {
     try { const v = JSON.parse(sessionStorage.getItem(bucket) || "null"); return v && typeof v.chave === "string" && typeof v.tipo === "string" ? v : null; } catch { return null; }
@@ -52,7 +54,7 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
     const id = new URLSearchParams(window.location.search).get("rascunho");
     if (!id) return;
     let ativo = true;
-    void api.obter(id).then(v => { if (ativo) { setR(v); setDados(v.dados); setContexto(v.contexto); setEtapa(1); } }).catch(e => { if (ativo) setErro(e.message); });
+    void api.obter(id).then(v => { if (ativo) { receber(v); setEtapa(1); } }).catch(e => { if (ativo) setErro(e.message); });
     return () => { ativo = false; };
   }, []);
   const exigePessoaIndividual = Boolean(r && !r.contexto.dados_simulados);
@@ -69,7 +71,12 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
     try { const v = await api.obter(id); setPessoa(null); receber(v); setEtapa(v.despacho || v.revisao ? 3 : 1); }
     catch (e) { falha(e); } finally { setBusy(false); }
   }
-  function receber(v: ManifestoOperacional) { setR(v); setDados(v.dados); setContexto(v.contexto); setChecks(confirma.map(() => false)); setPendencias({}); setReload(x => x + 1); }
+  function receber(v: ManifestoOperacional) {
+    const preenchimento=v.estado==="RASCUNHO"?v.preenchimento:null;
+    setR(v); setDados(preenchimento?.dados_sugeridos || v.dados);
+    setContexto(preenchimento?{...v.contexto,vinculos_reutilizados:preenchimento.vinculos_selecionados}:v.contexto);
+    setChecks(confirma.map(() => false)); setConfirmouDivergencia(false); setPendencias({}); setReload(x => x + 1);
+  }
   function guardar(v: Pendente | null) { setPendente(v); if (v) sessionStorage.setItem(bucket, JSON.stringify(v)); else sessionStorage.removeItem(bucket); }
   useEffect(() => {
     if (etapa === 0) foco.current?.focus();
@@ -165,25 +172,28 @@ export function PainelMTROperacional({ empresaId, abrirLegado }: { empresaId: st
     {etapa > 0 && <nav ref={navegacao} aria-label="Jornada do manifesto" className="grid grid-cols-2 gap-2 md:grid-cols-4">{["Escolher MTR", "Conferir dados", "Revisar e autorizar", "Emissão e documento"].map((t, i) => <Button key={t} className="h-auto min-h-10 whitespace-normal px-3 py-2" variant={etapa === i ? "default" : "outline"} aria-current={etapa === i ? "step" : undefined} disabled={busy || (i > 0 && !r)} onClick={() => setEtapa(i)}>{i + 1}. {t}</Button>)}</nav>}
     {etapa === 0 && <FilaMTR reload={reload} bloqueado={bloqueado} abrir={id => void abrirManifesto(id)} excluir={item => void executar("excluir", k => api.excluir(item, k), item.rascunho_id!)} />}
     {etapa === 1 && r && contexto && <Card><CardHeader><CardTitle>Dados e procedência do manifesto</CardTitle></CardHeader><CardContent className="space-y-4"><p className="text-sm"><strong>{r.empresa.razao_social}</strong> · {mascara(r.empresa.cnpj)} · fonte: cadastro da empresa autenticada.</p><p className="text-sm text-muted-foreground">{r.frete_id ? "Pedido pago: confirme a unidade e a habilitação de cada participante. O papel de compradora não comprova habilitação como destinadora ambiental." : "Cenário independente: os três papéis usam a mesma empresa/unidade, por escolha explícita. Isso não comprova habilitação SIGOR."}</p><fieldset disabled={bloqueado || !editavel} className="space-y-4">
+      <label className="block text-sm">Natureza dos dados<select className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2" value={contexto.dados_simulados ? "teste" : "operador"} onChange={e => setContexto(c => c ? { ...c, dados_simulados: e.target.value === "teste" } : c)}><option value="teste">Dados fictícios para teste local</option><option value="operador">Dados de homologação declarados pelo operador</option></select></label>
+      {r.preenchimento ? <ComplementoComercialMTR manifesto={r} dados={dados} contexto={contexto} alterar={(d,c)=>{setDados(d);setContexto(c);}} /> : <>
       {r.frete_id ? <div className="grid gap-3 md:grid-cols-3">{([ ["gerador", "Geradora"], ["transportador", "Transportadora"], ["destinador", "Destinadora"] ] as const).map(([prefixo, nome]) => <div key={prefixo} className="space-y-3 rounded-xl border p-3">{campo(`${prefixo}_cnpj`, `${nome} · CNPJ`)}{campo(`${prefixo}_unidade`, `${nome} · unidade SIGOR`)}</div>)}</div> : <>
       <div className="grid gap-3 md:grid-cols-3">{["Geradora", "Transportadora", "Destinadora"].map(p => <label key={p} className="text-sm">{p}<select aria-label={p} className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2"><option>{r.empresa.razao_social} · mesma empresa</option></select></label>)}</div>
       <label className="block text-sm">Unidade SIGOR dos três papéis<Input value={String(dados.gerador_unidade || "")} onChange={e => setDados(d => ({ ...d, gerador_unidade: e.target.value, transportador_unidade: e.target.value, destinador_unidade: e.target.value }))} /></label>
       </>}
-      <label className="block text-sm">Natureza dos dados<select className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2" value={contexto.dados_simulados ? "teste" : "operador"} onChange={e => setContexto(c => c ? { ...c, dados_simulados: e.target.value === "teste" } : c)}><option value="teste">Dados fictícios para teste local</option><option value="operador">Dados de homologação declarados pelo operador</option></select></label>
       <Button type="button" variant="outline" onClick={exemplo}>Preencher exemplo fictício</Button>
       <SeletorResiduo valor={String(dados.resCodigoIbama || "")} itens={itens} carregando={buscando} buscar={setBusca} selecionar={v => setDados(d => ({ ...d, resCodigoIbama: String(v.codigo), origem_codigo: v.origem || "" }))} />
       {campo("marQuantidade", "Quantidade expedida · decimal, sem conversão automática")}
       <div className="grid gap-4 md:grid-cols-2">{tipos.map(([k, nome]) => <div key={k} className="space-y-2 rounded-xl border p-3">{campo(k, `${nome} · código`)}<label className="block text-sm">{nome} · descrição da fonte<Input value={contexto.descricoes[k] || ""} onChange={e => setContexto(c => c ? { ...c, descricoes: { ...c.descricoes, [k]: e.target.value } } : c)} /></label></div>)}</div>
       <p className="text-sm text-muted-foreground">Os 895 códigos fornecidos pelo operador são referência, não classificação aprovada. Descrições e relações dos demais códigos exigem fonte e revisão ambiental.</p>
-      <label className="block text-sm">Fonte dos códigos<Input value={contexto.fonte_catalogo} onChange={e => setContexto(c => c && { ...c, fonte_catalogo: e.target.value })} /></label>
-      {([["evidencia_participantes", "Comprovante dos participantes"], ["evidencia_classificacao", "Comprovante da classificação"]] as const).map(([chave, rotulo]) => <label key={chave} className="block text-sm">{rotulo}<Input type="file" aria-label={rotulo} onChange={e => void registrarEvidencia(chave, e.target.files?.[0])} /><span className="text-muted-foreground">{contexto[chave] ? "Comprovante registrado" : "Comprovante pendente"}</span></label>)}
+      </>}
+      {r.preenchimento ? <p className="text-sm text-muted-foreground">Fonte dos catálogos: {contexto.fonte_catalogo || "selecione as fontes nos seletores ambientais; o servidor confere os dados ao salvar."}</p> : <label className="block text-sm">Fonte dos códigos<Input value={contexto.fonte_catalogo} onChange={e => setContexto(c => c && { ...c, fonte_catalogo: e.target.value })} /></label>}
+      {([["evidencia_participantes", "Comprovante dos participantes"], ["evidencia_classificacao", "Comprovante da classificação"]] as const).filter(([chave])=>chave!=="evidencia_participantes" || Object.keys(contexto.vinculos_reutilizados || {}).length!==3).map(([chave, rotulo]) => <label key={chave} className="block text-sm">{rotulo}<Input type="file" aria-label={rotulo} onChange={e => void registrarEvidencia(chave, e.target.files?.[0])} /><span className="text-muted-foreground">{contexto[chave] ? "Comprovante registrado" : "Comprovante pendente"}</span></label>)}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={contexto.licencas_ficticias_homologacao} onChange={e => setContexto(c => c ? { ...c, licencas_ficticias_homologacao: e.target.checked } : c)} />Licenças informadas são fictícias e exclusivas de homologação; não apresentá-las como licenças de produção.</label>
       <Button disabled={bloqueado} onClick={() => void executar("salvar", k => api.salvar(r, dados, contexto, k))}>Salvar dados</Button>
     </fieldset><Button disabled={bloqueado} onClick={() => void validar()}>{busy ? "Validando…" : "Validar e continuar"}</Button>{Object.entries(pendencias).map(([k, msg]) => <p key={k} className="text-sm text-destructive" role="alert">{k}: {msg}</p>)}{!editavel && <p className="text-sm">Revisão aprovada. Os dados ficam disponíveis para consulta.</p>}</CardContent></Card>}
     {etapa === 2 && r && <Card><CardHeader><CardTitle>Revisão do MTR</CardTitle></CardHeader><CardContent className="space-y-4"><dl className="grid gap-3 text-sm md:grid-cols-3">{([ ["gerador", "Geradora"], ["transportador", "Transportadora"], ["destinador", "Destinadora"] ] as const).map(([prefixo, nome]) => <div key={prefixo} className="rounded-xl border p-3"><dt className="font-medium">{nome}</dt><dd>{mascara(String(r.dados[`${prefixo}_cnpj`] || "")) || "CNPJ pendente"} · unidade {String(r.dados[`${prefixo}_unidade`] || "pendente")}</dd></div>)}</dl><p className="text-sm">Resíduo {r.dados.resCodigoIbama || "pendente"} · quantidade {r.dados.marQuantidade || "pendente"}. Origem: {String(r.dados.origem_codigo || "não informada")}.</p><dl className="grid gap-2 text-sm md:grid-cols-2">{tipos.map(([k, nome]) => <div key={k}><dt className="font-medium">{nome}</dt><dd>{r.dados[k] || "pendente"} · {r.contexto.descricoes[k] || "descrição pendente"}</dd></div>)}</dl><p role="note" className="rounded-xl bg-warning/10 p-3 text-sm">Revise expressamente a compatibilidade entre classe e tratamento, inclusive Classe II B / Aterro Classe I. O sucesso histórico não aprova uma nova carga.</p>
       {!r.revisao && <ResponsavelMTR individual={exigePessoaIndividual} pessoa={pessoa} disabled={bloqueado} registrar={p => { setPessoa(p); setErro(""); }} falha={falha} />}
       <fieldset disabled={bloqueado || !!r.revisao} className="space-y-2">{confirma.map((t, i) => <label key={t} className="flex gap-2 text-sm"><input type="checkbox" checked={checks[i]} onChange={e => setChecks(c => c.map((v, j) => j === i ? e.target.checked : v))} />{t}</label>)}</fieldset>
-      {r.revisao ? <div className="text-sm"><p>Revisão aprovada por {r.revisao.responsavel}{r.revisao.responsavel_matricula && ` · RE/matrícula ${r.revisao.responsavel_matricula}`}</p></div> : <Button disabled={bloqueado || !pessoa || !checks.every(Boolean)} onClick={() => pessoa && void executar("revisar", k => api.revisar(r, k, pessoa.token))}>Aprovar revisão e continuar</Button>}
+      {r.preenchimento?.divergencia_quantidade && <label className="flex gap-2 rounded-xl border border-warning p-3 text-sm"><input type="checkbox" checked={confirmouDivergencia} disabled={bloqueado || !!r.revisao} onChange={e=>setConfirmouDivergencia(e.target.checked)} />Confirmo a quantidade ambiental diferente da remessa e a justificativa registrada: {r.contexto.justificativa_quantidade}</label>}
+      {r.revisao ? <div className="text-sm"><p>Revisão aprovada por {r.revisao.responsavel}{r.revisao.responsavel_matricula && ` · RE/matrícula ${r.revisao.responsavel_matricula}`}</p></div> : <Button disabled={bloqueado || !pessoa || !checks.every(Boolean) || (r.preenchimento?.divergencia_quantidade && !confirmouDivergencia)} onClick={() => pessoa && void executar("revisar", k => r.preenchimento?.divergencia_quantidade ? api.revisar(r, k, pessoa.token, confirmouDivergencia) : api.revisar(r, k, pessoa.token))}>Aprovar revisão e continuar</Button>}
       <Button variant="outline" disabled={busy} onClick={() => setEtapa(3)}>Ver emissão e documento</Button>
     </CardContent></Card>}
     {etapa === 3 && r && <Card><CardHeader><CardTitle>Emissão e documento</CardTitle></CardHeader><CardContent className="space-y-4"><p className="font-medium">{rotuloProcessamento(r)}</p>{!pessoa && <ResponsavelMTR individual={exigePessoaIndividual} pessoa={pessoa} disabled={bloqueado} registrar={setPessoa} falha={falha} />}

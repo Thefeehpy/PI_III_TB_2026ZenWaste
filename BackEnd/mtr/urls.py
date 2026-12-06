@@ -3,6 +3,7 @@ from mtr import views as v
 from mtr.documentos_pedido import DocumentoPedidoMTR, RecebimentoPedidoMTR
 
 urlpatterns=[
+    path('rascunhos/<uuid:id>/catalogos/',v.CatalogosLocaisMTR.as_view()),
     path('painel/',v.PainelMTR.as_view()),
     path('rascunhos/<uuid:id>/excluir/',v.ExclusaoRascunhoMTR.as_view()),
     path('fretes/<uuid:frete_id>/documento/',DocumentoPedidoMTR.as_view()),
