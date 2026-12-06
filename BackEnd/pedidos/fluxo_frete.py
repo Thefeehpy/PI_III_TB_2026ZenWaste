@@ -4,7 +4,6 @@ from decimal import Decimal
 import hashlib
 import json
 
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -12,11 +11,12 @@ from rest_framework import serializers
 from app.excecoes import ErroConflito, ErroRegraNegocio
 from fretes.models import Frete, HistoricoFrete, CotacaoFrete
 from fretes.permissoes import ErroFreteNaoEncontrado
+from pedidos.integracoes import pagamento_sandbox_habilitado
 from pedidos.models import Pedido, TransportePedido
 
 
 def exigir_homologacao():
-    if not settings.DEBUG or getattr(settings, "INTEGRACAO_PAGAMENTO", "disabled") != "sandbox":
+    if not pagamento_sandbox_habilitado():
         raise ErroConflito("A compra com cotação de frete está disponível somente em homologação com pagamento sandbox.")
 
 

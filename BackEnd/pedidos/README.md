@@ -27,7 +27,7 @@ Sem `ZENWASTE_DB_ENGINE`, o projeto segue usando SQLite para desenvolvimento iso
 
 ## Gateway
 
-`ZENWASTE_PAYMENT_GATEWAY=sandbox` ativa o gateway fake somente quando `DEBUG=True`. O Pix sandbox nao e um BR Code e nunca movimenta dinheiro. Em producao, o padrao e `disabled`.
+`ZENWASTE_PAYMENT_GATEWAY=sandbox` ativa o gateway simulado no desenvolvimento local com `DEBUG=True`. Em um ambiente hospedado de homologação com `ZENWASTE_DEBUG=False`, configure `ZENWASTE_PAYMENT_GATEWAY=sandbox` e `ZENWASTE_PAYMENT_SANDBOX_HOMOLOGACAO=true` no backend. O Pix sandbox é fictício e nunca movimenta dinheiro. Fora de DEBUG, o gateway padrão é `disabled`.
 
 Um gateway real deve implementar `pedidos.integracoes.IntegracaoPagamento` e ser apontado por `ZENWASTE_PAYMENT_GATEWAY_CLASS` com o caminho Python da classe. O adaptador concreto e responsavel por tokenizar/processar no PSP, idempotencia no provedor, cancelamento, verificacao da assinatura nativa do webhook (sobrescrevendo `validar_notificacao`) e normalizacao dos estados para `ResultadoPagamento`. O token recebido da aplicacao nunca deve conter PAN/CVV; esses dados ficam nos campos hospedados/SDK do PSP.
 

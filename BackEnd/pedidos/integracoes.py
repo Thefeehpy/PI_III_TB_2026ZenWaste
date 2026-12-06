@@ -70,7 +70,7 @@ class IntegracaoDesabilitada(IntegracaoPagamento):
 
 
 class IntegracaoSimulada(IntegracaoPagamento):
-    """Integração simulada local; seu conteúdo Pix não é um código bancário."""
+    """Integração simulada de homologação; seu conteúdo Pix não é um código bancário."""
 
     nome = "sandbox"
 
@@ -101,9 +101,17 @@ class IntegracaoSimulada(IntegracaoPagamento):
         return None
 
 
+def pagamento_sandbox_habilitado():
+    return getattr(settings, 'INTEGRACAO_PAGAMENTO', 'disabled') == 'sandbox' and (
+        settings.DEBUG or settings.SANDBOX_PAGAMENTO_HOMOLOGACAO
+    )
+
+
 def obter_integracao_pagamento():
     nome_integracao = getattr(settings, 'INTEGRACAO_PAGAMENTO', "disabled")
-    if nome_integracao == "sandbox" and settings.DEBUG:
+    if nome_integracao == "sandbox":
+        if not pagamento_sandbox_habilitado():
+            raise ErroIntegracaoPagamento("Sandbox de pagamento requer homologacao habilitada.")
         return IntegracaoSimulada()
     if nome_integracao == "disabled":
         return IntegracaoDesabilitada()
@@ -114,6 +122,4 @@ def obter_integracao_pagamento():
         if not isinstance(integracao, IntegracaoPagamento):
             raise ErroIntegracaoPagamento("A classe configurada nao implementa IntegracaoPagamento.")
         return integracao
-    raise ErroIntegracaoPagamento(
-        "Gateway invalido ou sandbox habilitado fora de DEBUG."
-    )
+    raise ErroIntegracaoPagamento("Gateway de pagamento invalido.")

@@ -343,6 +343,35 @@ class TestesCompraComFrete(CenarioFretes, TestCase):
         self.produto.refresh_from_db()
         self.assertEqual(self.produto.quantidade, Decimal("98"))
 
-    @override_settings(DEBUG=False)
+    @override_settings(DEBUG=False, SANDBOX_PAGAMENTO_HOMOLOGACAO=False)
     def test_novo_fluxo_bloqueado_fora_da_homologacao(self):
         self.comprar(codigo=409)
+
+    @override_settings(DEBUG=False, INTEGRACAO_PAGAMENTO="disabled", SANDBOX_PAGAMENTO_HOMOLOGACAO=True)
+    def test_homologacao_exige_gateway_sandbox(self):
+        self.comprar(codigo=409)
+
+    @override_settings(DEBUG=False, SANDBOX_PAGAMENTO_HOMOLOGACAO=True)
+    def test_homologacao_hospedada_contrata_com_pix_simulado(self):
+        pedido, frete, _ = self.selecionado()
+        resposta = self.pagar(pedido)
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(resposta.data["shipping"]["status"], "contratado")
+        self.assertEqual(resposta.data["shipping"]["payoutStatus"], "em_aberto_homologacao")
+        frete.refresh_from_db()
+        self.assertEqual(frete.transportadora_id, self.transportadora.pk)
+        self.assertTrue(RascunhoMTR.objects.filter(frete=frete, ambiente="HOMOLOGACAO").exists())
+
+    @override_settings(DEBUG=False, SANDBOX_PAGAMENTO_HOMOLOGACAO=True)
+    def test_homologacao_hospedada_nao_simula_pix_de_outro_provedor(self):
+        pedido, _, _ = self.selecionado()
+        self.assertEqual(self.pix(pedido).status_code, 200)
+        tentativa = TentativaPagamento.objects.get(pedido_id=pedido["id"])
+        tentativa.provedor = "provedor_nao_simulado"
+        tentativa.save(update_fields=["provedor"])
+        resposta = self.cliente(self.compradora).post(
+            f'/api/orders/{pedido["id"]}/sandbox-result/', {"result": "paid"}, format="json",
+        )
+        self.assertEqual(resposta.status_code, 409, resposta.data)
+        tentativa.refresh_from_db()
+        self.assertEqual(tentativa.situacao, TentativaPagamento.Situacao.PENDENTE)

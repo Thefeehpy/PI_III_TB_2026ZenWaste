@@ -11,7 +11,12 @@ from app.excecoes import ErroRegraNegocio, ErroConflito, ErroProcessamentoPagame
 from anuncios.models import Anuncio, Reserva
 from empresas.models import Empresa
 from pedidos.financeiro import calcular_resumo_dados as _calcular_resumo_dados
-from pedidos.integracoes import ResultadoPagamento, ErroIntegracaoPagamento, obter_integracao_pagamento
+from pedidos.integracoes import (
+    ErroIntegracaoPagamento,
+    ResultadoPagamento,
+    obter_integracao_pagamento,
+    pagamento_sandbox_habilitado,
+)
 from pedidos.models import Pedido, TentativaPagamento, EventoWebhook
 from produtos.models import Produto
 from produtos.disponibilidade import quantidade_comprometida
@@ -563,16 +568,18 @@ def obter_pedido_compradora(pedido_id, empresa):
 
 @transaction.atomic
 def simular_resultado_pagamento(pedido_id, empresa, situacao_resultado):
-    if not settings.DEBUG or getattr(settings, 'INTEGRACAO_PAGAMENTO', "disabled") != "sandbox":
-        raise ErroConflito("Simulacao disponivel apenas no sandbox local.")
+    if not pagamento_sandbox_habilitado():
+        raise ErroConflito("Simulacao disponivel apenas no sandbox de homologacao.")
     try:
         pedido = Pedido.objects.select_for_update().get(pk=pedido_id, empresa_compradora=empresa)
     except Pedido.DoesNotExist:
         raise ErroRegraNegocio({"message": "Pedido nao encontrado."})
     _verificar_disponibilidade_pedido(pedido)
-    pagamento = pedido.pagamentos.filter(metodo="pix", situacao=TentativaPagamento.Situacao.PENDENTE).first()
+    pagamento = pedido.pagamentos.filter(
+        provedor="sandbox", metodo="pix", situacao=TentativaPagamento.Situacao.PENDENTE,
+    ).first()
     if not pagamento:
-        raise ErroConflito("Nao existe um Pix pendente para este pedido.")
+        raise ErroConflito("Nao existe um Pix sandbox pendente para este pedido.")
     resultado = ResultadoPagamento(
         situacao=situacao_resultado,
         referencia=pagamento.referencia_provedor,
