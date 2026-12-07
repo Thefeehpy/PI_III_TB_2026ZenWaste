@@ -34,9 +34,9 @@
     .tour-layout{max-width:1440px;margin:0 auto}.tour-window{border:1px solid rgba(181,236,198,.24);border-radius:18px;overflow:hidden;background:#0b1210;box-shadow:0 30px 110px rgba(0,0,0,.6),0 0 70px rgba(16,180,110,.08)}
     .tour-topbar{height:46px;display:flex;align-items:center;gap:14px;padding:0 18px;background:#15221a;border-bottom:1px solid rgba(201,255,217,.1)}
     .tour-dots{display:flex;gap:6px}.tour-dots i{width:7px;height:7px;border-radius:50%;background:#71877a}.tour-dots i:first-child{background:#48d29b}.tour-address{margin:auto;padding:5px 24px;border-radius:5px;background:#0d1711;color:#9eb2a3;font-size:.68rem;letter-spacing:.04em}.tour-status{color:#b7d8c1;font-size:.65rem;letter-spacing:.1em;text-transform:uppercase}
-    .tour-screen{position:relative;aspect-ratio:1365/700;overflow:hidden;background:#101821;isolation:isolate}.tour-screen img{width:100%;height:100%;object-fit:cover;display:block}.tour-screen::after{content:'';pointer-events:none;position:absolute;inset:0;box-shadow:inset 0 0 0 1px #ffffff0b;z-index:2}
+    .tour-screen{position:relative;aspect-ratio:1365/630;overflow:hidden;background:#101821;isolation:isolate}.tour-screen img{width:100%;height:100%;object-fit:cover;display:block}.tour-screen::after{content:'';pointer-events:none;position:absolute;inset:0;box-shadow:inset 0 0 0 1px #ffffff0b;z-index:2}
     .tour-cursor{position:absolute;z-index:5;left:50%;top:50%;width:27px;height:34px;filter:drop-shadow(0 3px 5px #000b);pointer-events:none;transition:left 1.15s cubic-bezier(.25,.6,.25,1),top 1.15s cubic-bezier(.25,.6,.25,1);transform:translate(-3px,-2px)}.tour-cursor svg{width:100%;height:100%}.tour-cursor::after{content:'';position:absolute;left:-11px;top:-11px;width:24px;height:24px;border:2px solid #9bffd0;border-radius:50%;opacity:0;transform:scale(.35)}.tour-cursor.clicking::after{animation:tour-click .65s ease-out}
-    .tour-screen{container-type:inline-size}.tour-typed{position:absolute;z-index:3;left:28%;top:40.8%;font:400 1.05cqw/1.2 'DM Sans',Arial,sans-serif;color:#f3f6f8;pointer-events:none;white-space:nowrap}
+    .tour-screen{container-type:inline-size}.tour-typed{position:absolute;z-index:3;left:28.4%;top:38.5%;font:400 1.05cqw/1.2 'DM Sans',Arial,sans-serif;color:#f3f6f8;pointer-events:none;white-space:nowrap}
     @keyframes tour-click{0%{opacity:.95;transform:scale(.35)}100%{opacity:0;transform:scale(1.8)}}
     .tour-outro{position:absolute;inset:0;z-index:4;display:grid;place-content:center;text-align:center;padding:30px;background:linear-gradient(110deg,rgba(4,20,12,.97),rgba(3,31,17,.91));opacity:0;visibility:hidden;transition:opacity .55s,visibility .55s}.tour-outro.active{opacity:1;visibility:visible}.tour-outro img{width:66px;height:66px;object-fit:contain;margin:0 auto 20px}.tour-outro strong{font:500 clamp(2rem,5vw,5rem)/1.05 Manrope,sans-serif;letter-spacing:-.06em}.tour-outro p{font-size:clamp(.85rem,1.3vw,1.15rem);color:#b8d0c0;margin:16px 0 0}
     .tour-info{display:flex;justify-content:space-between;gap:24px;align-items:center;padding:25px 2px 0}.tour-copy{min-height:66px}.tour-copy strong{display:block;font:600 clamp(1.2rem,1.8vw,1.7rem) Manrope,sans-serif;letter-spacing:-.04em}.tour-copy span{display:block;color:#a8b9ad;font-size:.9rem;margin-top:4px}.tour-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.tour-controls button,.tour-steps button{cursor:pointer;border:1px solid rgba(203,248,217,.18);color:#d6e9db;background:#142219;border-radius:100px;transition:background .2s,border-color .2s}.tour-controls button{padding:10px 16px}.tour-controls button:hover,.tour-steps button:hover{border-color:#63dca2;background:#1a3827}.tour-counter{color:#94ae9c;font-size:.8rem;white-space:nowrap;margin-right:5px}.tour-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}.tour-steps button{padding:9px 16px;font-size:.8rem}.tour-steps button[aria-pressed="true"]{color:#071b10;background:#71e9ac;border-color:#71e9ac}.tour-disclaimer{color:#93a99a;font-size:.78rem;margin-top:20px}
@@ -137,7 +137,7 @@
   <div class="presenter"><div class="presenter-panel" id="presenter-panel" hidden><h3>Modo apresentação</h3><p>Controle a exibição para a sua apresentação.</p><div class="presenter-controls"><button id="presentation-full">Tela cheia</button><button id="presentation-top">Início</button><button id="presentation-prev">Seção anterior</button><button id="presentation-next">Próxima seção</button><button class="wide" id="presentation-play" aria-pressed="false">Iniciar rolagem</button></div></div><button class="presenter-toggle" id="presenter-toggle" aria-label="Abrir controles de apresentação" aria-controls="presenter-panel" aria-expanded="false" title="Modo apresentação"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-2-13 5 2.5-5 2.5V8Z"/></svg></button></div>
   <script>
     document.documentElement.classList.add('js');
-    const AUTO_SCROLL_SPEED = 0.021; // Pixels por milissegundo.
+    const AUTO_SCROLL_SPEED = 0.03; // Pixels por milissegundo.
     const PDF_PATH = 'assets/documentacao-oficial.pdf'; // Substitua este caminho se necessário.
     const $ = (id) => document.getElementById(id);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -245,13 +245,13 @@
     }
     // Demonstração gravada a partir de telas reais, com respostas e dados fictícios.
     const tourSteps = [
-      { image:'sistema-visao.jpg', title:'Tudo começa pela visão geral.', description:'Um panorama das informações da sua empresa.', start:[54,48], end:[7,45], tab:0 },
-      { image:'sistema-estoque.jpg', title:'Entre no controle de estoque.', description:'Organize os materiais cadastrados e acompanhe seus saldos.', start:[7,45], end:[90,29], tab:1 },
-      { image:'sistema-cadastro.jpg', title:'Comece um novo cadastro.', description:'Informe o material, o tipo e a quantidade inicial.', start:[90,29], end:[36,42], tab:1 },
-      { image:'sistema-cadastro-preenchido.jpg', title:'Cadastre um material.', description:'Neste exemplo, adicionamos papel industrial ao estoque.', start:[36,42], end:[68,81], tab:1 },
-      { image:'sistema-cadastrado.jpg', title:'Material cadastrado.', description:'O item passa a fazer parte da visão de estoque.', start:[68,81], end:[7,50], tab:1 },
-      { image:'sistema-esg.jpg', title:'Acompanhe o relatório ambiental.', description:'Consulte registros e estimativas ambientais da operação.', start:[7,50], end:[7,88], tab:5 },
-      { image:'sistema-marketplace.jpg', title:'Encontre novas oportunidades.', description:'Explore os materiais disponíveis no marketplace.', start:[7,88], end:[50,45], tab:6 },
+      { image:'sistema-visao.jpg', title:'Tudo começa pela visão geral.', description:'Um panorama das informações da sua empresa.', start:[54,48], end:[6,45], tab:0 },
+      { image:'sistema-estoque.jpg', title:'Entre no controle de estoque.', description:'Organize os materiais cadastrados e acompanhe seus saldos.', start:[6,45], end:[90,21], tab:1 },
+      { image:'sistema-cadastro.jpg', title:'Comece um novo cadastro.', description:'Informe o material, o tipo e a quantidade inicial.', start:[90,21], end:[31,40], tab:1 },
+      { image:'sistema-cadastro-preenchido.jpg', title:'Cadastre um material.', description:'Neste exemplo, adicionamos papel industrial ao estoque.', start:[31,40], end:[67,83], tab:1 },
+      { image:'sistema-cadastrado.jpg', title:'Material cadastrado.', description:'O item passa a fazer parte da visão de estoque.', start:[67,83], end:[7,50], tab:1 },
+      { image:'sistema-esg.jpg', title:'Acompanhe o relatório ambiental.', description:'Consulte registros e estimativas ambientais da operação.', start:[7,50], end:[38,5], tab:5 },
+      { image:'sistema-marketplace.jpg', title:'Encontre novas oportunidades.', description:'Explore os materiais disponíveis no marketplace.', start:[38,5], end:[50,45], tab:6 },
       { image:'sistema-marketplace.jpg', title:'E tem muito mais.', description:'Descubra outras possibilidades dentro do ZenWaste.', start:[50,45], end:[50,45], tab:6, outro:true }
     ];
     const tourImage=$('tour-image'), tourCursor=$('tour-cursor'), tourOutro=$('tour-outro'), tourToggle=$('tour-toggle');
