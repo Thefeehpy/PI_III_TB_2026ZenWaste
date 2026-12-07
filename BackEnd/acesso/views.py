@@ -5,12 +5,15 @@ from autenticacao.servicos import VisaoAPIZenWaste, gerar_token, exigir_empresa,
 from empresas.models import Empresa
 from empresas.serializers import SerializadorEmpresa
 from empresas.servicos import autenticar_empresa
-from acesso.serializers import SerializadorAcesso, SerializadorRecuperacaoSenha
+from acesso.serializers import SerializadorAcesso, SerializadorRecuperacaoSenha, SerializadorPerfilCadastro, SerializadorCadastroTransportadora
 
 
 class VisaoAPICadastroEmpresa(VisaoAPIZenWaste):
     def post(self, requisicao):
-        serializador = SerializadorEmpresa(data={
+        perfil = SerializadorPerfilCadastro(data=requisicao.data)
+        perfil.is_valid(raise_exception=True)
+        cadastro = SerializadorCadastroTransportadora if perfil.validated_data["perfil"] == "transportadora" else SerializadorEmpresa
+        serializador = cadastro(data={
             "razao_social": requisicao.data.get("razaoSocial"),
             "cnpj": requisicao.data.get("cnpj"),
             "descricao_segmento": requisicao.data.get("segmento", ""),

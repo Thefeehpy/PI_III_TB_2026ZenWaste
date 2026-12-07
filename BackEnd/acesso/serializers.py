@@ -1,4 +1,17 @@
 from rest_framework import serializers
+from empresas.serializers import SerializadorEmpresa
+from empresas.servicos import cadastrar_empresa
+
+
+class SerializadorPerfilCadastro(serializers.Serializer):
+    perfil = serializers.ChoiceField(choices=["empresa", "transportadora"], default="empresa")
+
+
+class SerializadorCadastroTransportadora(SerializadorEmpresa):
+    def create(self, dados_validados):
+        # O cadastro público escolhe apenas um perfil comercial conhecido.
+        # Nunca recebe uma lista arbitrária de papéis/permissões do navegador.
+        return cadastrar_empresa(dados_validados, codigos_papeis=["transportadora"])
 
 
 class SerializadorAcesso(serializers.Serializer):

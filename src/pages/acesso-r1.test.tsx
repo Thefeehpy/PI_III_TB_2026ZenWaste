@@ -39,6 +39,30 @@ function preencher(cadastro = false) {
 }
 
 describe("submissão dos formulários empresariais", () => {
+  it("cadastra transportadora publicamente com CNPJ e encaminha ao login", async () => {
+    mocks.register.mockResolvedValue({ success: true });
+    abrir(true);
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cadastrar/ }));
+    expect(screen.getByText("Cadastro da transportadora")).toBeInTheDocument();
+    preencher(true);
+    fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
+    await screen.findByText("Destino login");
+    expect(mocks.register).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      perfil: "transportadora", cnpj: "11.222.333/0001-81", segmento: "Transporte e Logística",
+    }), expect.any(AbortSignal));
+  });
+
+  it("mantém o formulário da transportadora e permite corrigir um cadastro recusado", async () => {
+    mocks.register.mockResolvedValue({ success: false, message: "E-mail já cadastrado." });
+    abrir(true);
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cadastrar/ }));
+    preencher(true);
+    fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("E-mail já cadastrado.");
+    expect(screen.getByLabelText("E-mail")).toHaveValue("teste@example.invalid");
+    expect(screen.queryByText("Destino login")).not.toBeInTheDocument();
+  });
+
   it("autentica a transportadora antes de abrir o portal real", async () => {
     mocks.login.mockResolvedValue({ success: true }); abrir();
     fireEvent.click(screen.getByRole("button", { name: /Transportadora Cotações/ })); preencher();

@@ -17,4 +17,5 @@ export type CadastroEmpresa = Pick<
   "razaoSocial" | "cnpj" | "segmento" | "email" | "telefone"
 > & {
   password: string;
+  perfil?: "empresa" | "transportadora";
 };

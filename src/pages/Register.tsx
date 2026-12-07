@@ -39,6 +39,7 @@ const segments = [
   "Textil",
   "Eletronico",
   "Farmaceutico",
+  "Transporte e Logística",
   "Outro",
 ];
 
@@ -59,7 +60,7 @@ const accessProfiles: Array<{
   {
     id: "driver",
     title: "Transportadora",
-    description: "Acessar cotações e fretes",
+    description: "Cadastrar com CNPJ",
     icon: Truck,
   },
   {
@@ -77,7 +78,7 @@ const profileRoutes: Record<Exclude<AccessProfile, "company">, string> = {
 
 const profileButtonLabel: Record<AccessProfile, string> = {
   company: "Criar conta",
-  driver: "Ir ao login da transportadora",
+  driver: "Criar conta da transportadora",
   client: "Abrir demonstração do canhoto",
 };
 
@@ -113,10 +114,6 @@ export default function Register() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (profile === "driver") {
-      navigate(profileRoutes.driver, { state: { from: "/carrier/dashboard" } });
-      return;
-    }
     if (profile === "client") {
       toast({ title: "Demonstração", description: "Abrindo dados fictícios. Nenhuma conta foi criada." });
       navigate(profileRoutes[profile]);
@@ -145,6 +142,7 @@ export default function Register() {
       email: form.email,
       telefone: form.telefone.replace(/\D/g, ""),
       password: form.password,
+      ...(profile === "driver" ? { perfil: "transportadora" as const } : {}),
     }, signal));
 
     if (!result || result.cancelled) return;
@@ -163,7 +161,7 @@ export default function Register() {
       title: "Conta criada",
       description: "Agora voce ja pode entrar com seu e-mail e senha.",
     });
-    navigate("/login");
+    navigate("/login", { state: profile === "driver" ? { from: "/carrier/dashboard" } : undefined });
   };
 
   return (
@@ -195,12 +193,12 @@ export default function Register() {
             </div>
             <div>
               <CardTitle className="font-display text-3xl">
-                {profile === "company" ? "Cadastro empresarial" : profile === "driver" ? "Acesso da transportadora" : "Explorar demonstração"}
+                {profile === "company" ? "Cadastro empresarial" : profile === "driver" ? "Cadastro da transportadora" : "Explorar demonstração"}
               </CardTitle>
               <CardDescription className="mt-2 text-sm">
                 {profile === "company"
                   ? "Informe os dados da empresa para liberar o painel."
-                  : profile === "driver" ? "Acesse as oportunidades e propostas da sua empresa com autenticação."
+                  : profile === "driver" ? "Cadastre sua transportadora para acessar oportunidades, enviar cotações e acompanhar fretes."
                     : "Explore dados fictícios sem criar conta ou informar credenciais."}
               </CardDescription>
             </div>
@@ -224,7 +222,7 @@ export default function Register() {
                         setProfile(accessProfile.id);
                         setCnpjError("");
                         definirErroFormulario("");
-                        setForm((atual) => ({ ...atual, password: "", confirmPassword: "" }));
+                        setForm((atual) => ({ ...atual, segmento: accessProfile.id === "driver" ? "Transporte e Logística" : atual.segmento, password: "", confirmPassword: "" }));
                       }}
                       className="auth-profile-option rounded-2xl p-3 text-left"
                     >
@@ -240,7 +238,7 @@ export default function Register() {
                 })}
               </div>
 
-              {profile === "company" ? (
+              {profile !== "client" ? (
                 <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
                   <div className="space-y-2">
                     <Label htmlFor="razao">Razao Social</Label>
@@ -292,9 +290,9 @@ export default function Register() {
                     </Select>
                   </div>
                 </div>
-              ) : profile === "driver" ? <p className="text-sm text-muted-foreground">Entre com a conta da sua empresa. O perfil de transportadora precisa estar habilitado pela administração.</p> : <AvisoDemonstracao />}
+              ) : <AvisoDemonstracao />}
 
-              {profile === "company" && <>
+              {profile !== "client" && <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="email">E-mail</Label>
