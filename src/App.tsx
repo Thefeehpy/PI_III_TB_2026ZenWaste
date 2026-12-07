@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -40,6 +40,11 @@ const RelatorioESG = lazy(() => import("./pages/RelatorioESG"));
 
 
 const queryClient = new QueryClient();
+
+function RedirecionarAuditoriaAnterior() {
+  const { search, hash } = useLocation();
+  return <Navigate to={`/dashboard/aprovacao-cargas${search}${hash}`} replace />;
+}
 
 function PaymentRoutes() {
   return pagamentoIntegrado() ? (
@@ -90,7 +95,8 @@ const App = () => (
                       <Route path="coletas" element={<Coletas />} />
                       <Route path="notifications" element={<Navigate to="/dashboard?notificacoes=1" replace />} />
                       <Route path="ads" element={<MyAds />} />
-                      <Route path="freight-audit" element={<FreightAudit />} />
+                      <Route path="aprovacao-cargas" element={<FreightAudit />} />
+                      <Route path="freight-audit" element={<RedirecionarAuditoriaAnterior />} />
                       <Route path="mtr" element={<PaginaMTR />} />
                       <Route path="esg" element={<Suspense fallback={<PaymentLoading />}><RelatorioESG /></Suspense>} />
                       <Route path="create-ad" element={<CreateAd />} />

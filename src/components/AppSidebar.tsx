@@ -23,7 +23,7 @@ const dashboardItems = [
   { title: "Estoque", url: "/dashboard/inventory", icon: Package },
   { title: "Relatórios ESG", url: "/dashboard/esg", icon: Leaf },
   { title: "Coletas", url: "/dashboard/coletas", icon: CalendarClock },
-  { title: "Auditoria de Fretes", url: "/dashboard/freight-audit", icon: Truck },
+  { title: "Aprovação de cargas", url: "/dashboard/aprovacao-cargas", icon: Truck },
   { title: "MTR Inteligente", url: "/dashboard/mtr", icon: ClipboardCheck },
   { title: "Meus Anúncios", url: "/dashboard/ads", icon: Megaphone },
   { title: "Criar Anúncio", url: "/dashboard/create-ad", icon: PlusCircle },
@@ -31,7 +31,7 @@ const dashboardItems = [
 
 export function AppSidebar() {
   const { lista } = useNotificacoes();
-  const modulos: Record<string, string> = { "/dashboard/coletas": "coletas", "/dashboard/freight-audit": "fretes", "/dashboard/mtr": "mtr" };
+  const modulos: Record<string, string> = { "/dashboard/coletas": "coletas", "/dashboard/aprovacao-cargas": "fretes", "/dashboard/mtr": "mtr" };
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();

@@ -8,13 +8,9 @@ import { NegociacaoCotacao } from "@/features/transportadora/NegociacaoCotacao";
 import { ConvitesFrete } from "./components/ConvitesFrete";
 import { CargaCompra } from "./components/CargaCompra";
 import { CotacoesFrete } from "./components/CotacoesFrete";
-import { ClipboardCheck, Plus } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +28,7 @@ import {
   apresentarData,
 } from "./apresentacao-api";
 import { ProcessosAuditoriaIntegrada } from "./components/ProcessosAuditoriaIntegrada";
+import type { ConfirmarCarga, RecusarCarga } from "./components/FilaAprovacaoCargas";
 import {
   DialogosAuditoriaIntegrada,
 } from "./components/DialogosAuditoriaIntegrada";
@@ -48,8 +45,15 @@ export function AuditoriaIntegrada({
     painel.definirTermoBusca("");
     dados.alterarConsulta({ secao: "acompanhamento", busca: undefined, situacao: undefined, transportadora_id: undefined, data_inicio: undefined, data_fim: undefined });
   }
+  const confirmarCarga: ConfirmarCarga = (id, carga) => {
+    void dados.executar(api => api.confirmarCarga(id, carga), undefined, "Aprovação da carga").then(resultado => { if (resultado) acompanharFretes(); });
+  };
+  const recusarCarga: RecusarCarga = (id, motivo) => {
+    void dados.executar(api => api.recusarCarga(id, motivo), undefined, "Recusa da carga").then(resultado => { if (resultado) acompanharFretes(); });
+  };
   const abrirPeloLink = painel.abrirDetalhes;
   const idDaUrl = new URLSearchParams(window.location.search).get("frete");
+  const aprovacaoNaLista = dados.consulta.secao === "aguardando_aprovacao" && !idDaUrl;
   const linkAberto = useRef<{ sessao: object; id: string } | null>(null);
   useEffect(() => {
     if (!idDaUrl || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(idDaUrl)
@@ -77,31 +81,10 @@ export function AuditoriaIntegrada({
     atualizar={() => { void dados.recarregar(); if (dados.idSelecionado) void dados.abrirDetalhe(dados.idSelecionado); }} />;
   return (
     <div className="space-y-6">
-      <Card className="relative overflow-hidden rounded-[34px] border-primary/20 bg-[radial-gradient(circle_at_12%_18%,rgba(255,255,255,0.18),transparent_28%),linear-gradient(135deg,#071b18_0%,#0f766e_54%,#35d399_100%)] text-white shadow-[0_26px_76px_rgba(6,95,70,0.24)]">
-        <CardContent className="grid gap-7 p-6 md:p-8 xl:grid-cols-[1fr_auto] xl:items-end">
-          <div className="space-y-5">
-            <Badge className="rounded-full bg-white/15 text-white">
-              Processo logístico centralizado
-            </Badge>
-            <h2 className="text-3xl font-semibold sm:text-4xl">
-              Auditoria de fretes
-            </h2>
-            <p>
-              Confirme as cargas e acompanhe o transporte.
-            </p>
-          </div>
-          {painel.podeCadastrar && (
-            <Button
-              className="rounded-2xl bg-white text-emerald-900 hover:bg-white/90"
-              onClick={() => painel.definirCadastroAberto(true)}
-              disabled={dados.executando}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Cadastrar frete
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+      <header className="rounded-[26px] border border-emerald-300/20 bg-[linear-gradient(125deg,#0c3d30_0%,#167653_60%,#2b8a60_100%)] px-5 py-6 text-white shadow-sm sm:px-7">
+        <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Aprovação de cargas</h1>
+        <p className="mt-2 text-sm leading-6 text-white/80">{painel.podeCadastrar ? "Confirme a disponibilidade dos materiais para abrir a cotação de transporte." : "Acompanhe a aprovação das cargas e as etapas do transporte."}</p>
+      </header>
       {dados.erro && (
         <div
           role="alert"
@@ -119,10 +102,10 @@ export function AuditoriaIntegrada({
         </p>
       )}
       {estadoOperacoes}
-      {dados.carregando && <p role="status">Atualizando auditoria…</p>}
-      <ProcessosAuditoriaIntegrada painel={painel} />
+      {dados.carregando && <p role="status">Atualizando cargas…</p>}
+      <ProcessosAuditoriaIntegrada painel={painel} confirmarCarga={confirmarCarga} recusarCarga={recusarCarga} />
       <Dialog
-        open={painel.detalhesAbertos}
+        open={painel.detalhesAbertos && !aprovacaoNaLista}
         onOpenChange={painel.definirDetalhesAbertos}
       >
         <DialogContent className={`max-h-[92vh] overflow-y-auto rounded-[30px] ${aprovacaoPendente ? "sm:max-w-2xl" : "sm:max-w-5xl"}`}>
@@ -195,7 +178,7 @@ export function AuditoriaIntegrada({
               {!frete.contratacao_compra && frete.situacao === "aguardando_classificacao" && <p role="status" className="rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">Cadastro confirmado. A classificação ainda está pendente. Use Classificar frete para continuar; o cadastro não será reenviado.</p>}
               {estadoOperacoes}
               {dados.erroComando && !painel.classificacaoAberta && !painel.cotacaoAberta && !painel.publicacaoAberta && !painel.operacoes.retirada.aberto && !painel.documentoAberto && !painel.tratativaAberta && !painel.entregaAberta && !painel.resolucaoAberta && !painel.cancelamentoAberto && <p role="alert" className="text-sm text-destructive">{dados.erroComando}</p>}
-              <CargaCompra key={frete.id} frete={frete} busy={dados.executando} salvar={carga => { void dados.executar(api => api.confirmarCarga(frete.id, carga), undefined, "Confirmação da carga").then(resultado => { if (resultado) acompanharFretes(); }); }} recusar={motivo => { void dados.executar(api => api.recusarCarga(frete.id, motivo), undefined, "Recusa da carga").then(resultado => { if (resultado) acompanharFretes(); }); }} />
+              <CargaCompra key={frete.id} frete={frete} busy={dados.executando} salvar={carga => confirmarCarga(frete.id, carga)} recusar={motivo => recusarCarga(frete.id, motivo)} />
               {!aprovacaoPendente && <Tabs defaultValue="resumo">
                 <TabsList className="flex h-auto flex-wrap justify-start rounded-2xl">
                   {(

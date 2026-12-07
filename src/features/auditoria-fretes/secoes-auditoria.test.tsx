@@ -45,26 +45,28 @@ function preparar() {
 
 it("mostra apenas a decisão simples e passa ao acompanhamento após confirmar", async () => {
   const servico = preparar();
-  fireEvent.click(await screen.findByRole("button", { name: "Confirmar ou recusar" }));
-  const modal = within(await screen.findByRole("dialog"));
-  expect(modal.queryAllByRole("tab")).toHaveLength(0);
-  expect(modal.queryByText("Cobrança atual")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: /Revisar carga do/ }));
+  const carga = within(await screen.findByRole("region", { name: "Confirmação da carga" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(carga.queryByText("Cobrança atual")).not.toBeInTheDocument();
   expect(screen.queryByText("Mais filtros")).not.toBeInTheDocument();
-  fireEvent.click(modal.getByRole("button", { name: "Confirmar carga" }));
+  fireEvent.click(carga.getByRole("button", { name: "Aprovar e abrir cotação" }));
   await waitFor(() => expect(screen.getByText("Em acompanhamento", { exact: true })).toHaveAttribute("aria-selected", "true"));
   expect(servico.confirmarCarga).toHaveBeenCalledWith(freteSintetico().id, {});
+  const modal = within(await screen.findByRole("dialog"));
   expect(await modal.findByRole("tab", { name: "Histórico" })).toBeVisible();
-  expect(modal.queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
+  expect(modal.queryByRole("button", { name: "Aprovar e abrir cotação" })).not.toBeInTheDocument();
   await waitFor(() => expect(servico.listar).toHaveBeenLastCalledWith(expect.objectContaining({ secao: "acompanhamento", pagina: 1 }), expect.anything()));
 });
 
 it("preserva a justificativa de recusa e move o processo encerrado ao acompanhamento", async () => {
   const servico = preparar();
-  fireEvent.click(await screen.findByRole("button", { name: "Confirmar ou recusar" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Revisar carga do/ }));
+  const carga = within(await screen.findByRole("region", { name: "Confirmação da carga" }));
+  fireEvent.click(carga.getByRole("button", { name: "Recusar carga" }));
+  fireEvent.change(carga.getByLabelText("Motivo da recusa"), { target: { value: "Material indisponível" } });
+  fireEvent.click(carga.getByRole("button", { name: "Confirmar recusa" }));
   const modal = within(await screen.findByRole("dialog"));
-  fireEvent.click(modal.getByRole("button", { name: "Recusar" }));
-  fireEvent.change(modal.getByLabelText("Motivo da recusa"), { target: { value: "Material indisponível" } });
-  fireEvent.click(modal.getByRole("button", { name: "Confirmar recusa" }));
   expect(await modal.findByText("Recusa: Material indisponível")).toBeVisible();
   expect(servico.recusarCarga).toHaveBeenCalledWith(freteSintetico().id, "Material indisponível");
   expect(screen.getByText("Em acompanhamento", { exact: true })).toHaveAttribute("aria-selected", "true");
@@ -76,16 +78,40 @@ it("a compradora acompanha a carga pendente sem ações de aprovação", async (
   fireEvent.click(await screen.findByRole("button", { name: "Ver detalhes" }));
   const modal = within(await screen.findByRole("dialog"));
   expect(screen.queryByRole("tab", { name: "Aguardando aprovação" })).not.toBeInTheDocument();
-  expect(modal.queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
+  expect(modal.queryByRole("button", { name: "Aprovar e abrir cotação" })).not.toBeInTheDocument();
   expect(await modal.findByRole("tab", { name: "Histórico" })).toBeVisible();
 });
 
 it("ao trocar de seção e falhar a leitura não exibe a lista de aprovação como acompanhamento", async () => {
   const servico = preparar();
-  await screen.findByRole("button", { name: "Confirmar ou recusar" });
+  await screen.findByRole("button", { name: /Revisar carga do/ });
   vi.mocked(servico.listar).mockRejectedValue(new Error("Consulta indisponível"));
   await act(async () => fireEvent.mouseDown(screen.getByRole("tab", { name: "Em acompanhamento" }), { button: 0, ctrlKey: false }));
   await screen.findAllByText("Consulta indisponível");
-  expect(screen.queryByRole("button", { name: "Confirmar ou recusar" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Revisar carga do/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Ver detalhes" })).not.toBeInTheDocument();
+});
+
+it("mantém falha de aprovação na linha, sem abrir acompanhamento nem repetir o comando", async () => {
+  const servico = preparar();
+  vi.mocked(servico.confirmarCarga).mockRejectedValue(new Error("Carga indisponível no servidor"));
+  fireEvent.click(await screen.findByRole("button", { name: /Revisar carga do/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Aprovar e abrir cotação" }));
+  await screen.findAllByText("Carga indisponível no servidor");
+  expect(screen.getByRole("tab", { name: "Aguardando aprovação" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(servico.confirmarCarga).toHaveBeenCalledTimes(1);
+});
+
+it("permite fechar a linha e mantém cadastro avulso somente no acompanhamento", async () => {
+  preparar();
+  const linha = await screen.findByRole("button", { name: /Revisar carga do/ });
+  expect(screen.queryByRole("button", { name: "Cadastrar frete" })).not.toBeInTheDocument();
+  fireEvent.click(linha);
+  await screen.findByRole("region", { name: "Confirmação da carga" });
+  fireEvent.click(linha);
+  expect(linha).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("region", { name: "Confirmação da carga" })).not.toBeInTheDocument();
+  await act(async () => fireEvent.mouseDown(screen.getByRole("tab", { name: "Em acompanhamento" }), { button: 0, ctrlKey: false }));
+  expect(screen.getByRole("button", { name: "Cadastrar frete" })).toBeVisible();
 });

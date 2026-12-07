@@ -19,7 +19,7 @@ async function entrar(pagina: Page, papel = "vendedora") {
   await expect(pagina).toHaveURL(/\/dashboard$/);
   await pagina.goto("/dashboard/freight-audit");
   await expect(
-    pagina.getByRole("heading", { name: "Auditoria de fretes", exact: true }),
+    pagina.getByRole("heading", { name: "Aprovação de cargas", exact: true }),
   ).toBeVisible();
   await pagina.getByRole("tab", { name: "Em acompanhamento", exact: true }).click();
 }
