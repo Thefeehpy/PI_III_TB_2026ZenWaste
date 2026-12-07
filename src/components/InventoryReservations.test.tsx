@@ -68,18 +68,14 @@ describe("reservas na tela de estoque", () => {
     expect(mocks.atualizarEstoque).not.toHaveBeenCalled();
   });
 
-  it("cria captação pelo material selecionado com os dados do contato", async () => {
-    vi.mocked(servicoReservas.cadastrarReserva).mockResolvedValue({ reservation: reserva });
-    montar(); await screen.findByText("Compradora Alfa");
-    fireEvent.click(screen.getByRole("button", { name: "Nova reserva" }));
-    const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Material"), { target: { value: "1" } });
-    fireEvent.change(within(dialog).getByLabelText(/Quantidade/), { target: { value: "250" } });
-    fireEvent.change(within(dialog).getByLabelText("Prazo"), { target: { value: "2027-12-10" } });
-    fireEvent.change(within(dialog).getByLabelText("Nome do contato"), { target: { value: "Contato de teste" } });
-    fireEvent.change(within(dialog).getByLabelText("Telefone do contato"), { target: { value: "11999990001" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Salvar reserva" }));
-    await waitFor(() => expect(servicoReservas.cadastrarReserva).toHaveBeenCalledWith("1", { quantity: 250, unitPrice: 0, buyerName: "Contato de teste", buyerPhone: "11999990001", deadline: "2027-12-10" }));
+  it("orienta o cadastro pelos materiais sem oferecer criação nesta aba", async () => {
+    vi.mocked(servicoReservas.listarReservas).mockResolvedValue({ items: [] });
+    montar();
+    expect(await screen.findByText("As reservas criadas nos materiais aparecerão aqui.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Nova reserva" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir para materiais" })).toHaveAttribute("href", "/dashboard/inventory");
+    expect(servicoReservas.cadastrarReserva).not.toHaveBeenCalled();
   });
 
   it("mantém histórico pesquisável sem oferecer ações em registros encerrados", async () => {

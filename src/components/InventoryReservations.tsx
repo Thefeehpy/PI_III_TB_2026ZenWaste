@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, Plus, Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ function Reservas({ empresaId }: { empresaId: string | null }) {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState("ativas");
   const [expandida, setExpandida] = useState<string | null>(null);
-  const [editor, setEditor] = useState<Reserva | "nova" | null>(null);
+  const [editor, setEditor] = useState<Reserva | null>(null);
   const [confirmacao, setConfirmacao] = useState<{ reserva: Reserva; cancelar: boolean } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erroAcao, setErroAcao] = useState("");
@@ -76,7 +76,6 @@ function Reservas({ empresaId }: { empresaId: string | null }) {
     <section className="min-w-0 rounded-[28px] border bg-card p-4 shadow-sm sm:p-6" aria-busy={carregando} aria-labelledby="titulo-reservas">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 id="titulo-reservas" className="font-display text-xl font-semibold">Reservas</h2><p className="mt-1 text-sm text-muted-foreground">Acompanhe os compromissos e as metas de captação.</p></div>
-        <Button className="rounded-xl" disabled={indisponivel || !itens.length} onClick={() => setEditor("nova")}><Plus className="h-4 w-4" />Nova reserva</Button>
       </div>
       <div className="my-5 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 flex-1 sm:max-w-sm"><Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input aria-label="Buscar material ou comprador" className="rounded-xl pl-9" placeholder="Buscar material ou comprador" value={busca} onChange={e => setBusca(e.target.value)} /></label>
@@ -120,11 +119,11 @@ function Reservas({ empresaId }: { empresaId: string | null }) {
           </li>;
         })}
       </ul>
-      {!carregando && !erro && !visiveis.length && <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">{reservas.length ? "Nenhuma reserva corresponde aos filtros." : "Nenhuma reserva cadastrada. Comece em Nova reserva."}</p>}
+      {!carregando && !erro && !visiveis.length && <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground"><p>{reservas.length ? "Nenhuma reserva corresponde aos filtros." : "As reservas criadas nos materiais aparecerão aqui."}</p>{!reservas.length && <Button asChild variant="link" className="mt-2"><Link to="/dashboard/inventory">Ir para materiais</Link></Button>}</div>}
       <Button variant="link" className="mt-3 px-0" onClick={() => setFiltro(filtro === "historico" ? "ativas" : "historico")}>{filtro === "historico" ? "Voltar às reservas ativas" : "Ver histórico de reservas concluídas e canceladas"}</Button>
     </section>
     <p className="text-xs leading-5 text-muted-foreground">Reservas de pedidos são concluídas pelo pedido. Metas de captação não comprometem o saldo e sua conclusão não registra saída.</p>
-    {editor && <EditorReserva key={editor === "nova" ? "nova" : editor.id} reserva={editor === "nova" ? null : editor} itens={itens} materialInicial={material ?? ""} fechar={() => setEditor(null)} atualizar={recarregar} />}
+    {editor && <EditorReserva key={editor.id} reserva={editor} itens={itens} fechar={() => setEditor(null)} atualizar={recarregar} />}
     <AlertDialog open={Boolean(confirmacao)} onOpenChange={open => { if (!open && !lock.current) setConfirmacao(null); }}>
       <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{confirmacao?.cancelar ? "Cancelar reserva?" : confirmacao?.reserva.modality === "captacao" ? "Concluir meta de captação?" : "Registrar saída e concluir?"}</AlertDialogTitle><AlertDialogDescription>
         {confirmacao && <>{confirmacao.reserva.itemName} · {formatInventoryQuantity(confirmacao.reserva.quantity, confirmacao.reserva.unit)}. {confirmacao.cancelar ? "A reserva será encerrada sem registrar saída de material." : confirmacao.reserva.modality === "captacao" ? "A meta será encerrada sem descontar o estoque." : `Esta quantidade será descontada do saldo físico. Saldo após a saída: ${formatInventoryQuantity((itens.find(i => i.id === confirmacao.reserva.itemId)?.quantity ?? confirmacao.reserva.currentQuantity) - confirmacao.reserva.quantity, confirmacao.reserva.unit)}. Confirme apenas se o material já foi retirado.`}</>}
@@ -133,12 +132,9 @@ function Reservas({ empresaId }: { empresaId: string | null }) {
   </div>;
 }
 
-function EditorReserva({ reserva, itens, materialInicial, fechar, atualizar }: { reserva: Reserva | null; itens: ItemEstoque[]; materialInicial: string; fechar: () => void; atualizar: () => Promise<void> }) {
-  const [produto, setProduto] = useState(reserva?.itemId ?? materialInicial);
-  const [quantidade, setQuantidade] = useState(String(reserva?.quantity ?? ""));
-  const [prazo, setPrazo] = useState(reserva?.deadline ?? "");
-  const [comprador, setComprador] = useState("");
-  const [telefone, setTelefone] = useState("");
+function EditorReserva({ reserva, itens, fechar, atualizar }: { reserva: Reserva; itens: ItemEstoque[]; fechar: () => void; atualizar: () => Promise<void> }) {
+  const [quantidade, setQuantidade] = useState(String(reserva.quantity));
+  const [prazo, setPrazo] = useState(reserva.deadline);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const lock = useRef(false);
@@ -149,22 +145,20 @@ function EditorReserva({ reserva, itens, materialInicial, fechar, atualizar }: {
     if (lock.current) return;
     lock.current = true; setSalvando(true); setErro("");
     try {
-      if (reserva) await servicoReservas.atualizarReserva(reserva.id, { quantity: Number(quantidade), deadline: prazo });
-      else await servicoReservas.cadastrarReserva(produto, { quantity: Number(quantidade), unitPrice: 0, buyerName: comprador.trim(), buyerPhone: telefone.trim(), deadline: prazo || null });
+      await servicoReservas.atualizarReserva(reserva.id, { quantity: Number(quantidade), deadline: prazo });
       if (!montado.current) return;
-      toast.success(reserva ? "Reserva atualizada" : "Meta de captação criada");
+      toast.success("Reserva atualizada");
       await atualizar();
       if (montado.current) fechar();
     } catch (e) { if (montado.current) setErro(e instanceof Error ? e.message : "Não foi possível salvar a reserva."); }
     finally { lock.current = false; if (montado.current) setSalvando(false); }
   }
-  return <Dialog open onOpenChange={open => { if (!open && !lock.current) fechar(); }}><DialogContent className="max-h-[90dvh] overflow-y-auto rounded-[28px] sm:max-w-lg" onEscapeKeyDown={e => { if (lock.current) e.preventDefault(); }} onPointerDownOutside={e => { if (lock.current) e.preventDefault(); }}><DialogHeader><DialogTitle>{reserva ? "Editar meta de captação" : "Nova reserva"}</DialogTitle><DialogDescription>Defina uma meta de captação. Ela não compromete o estoque. Compromissos vinculados a pedidos aparecem automaticamente nesta lista.</DialogDescription></DialogHeader>
+  return <Dialog open onOpenChange={open => { if (!open && !lock.current) fechar(); }}><DialogContent className="max-h-[90dvh] overflow-y-auto rounded-[28px] sm:max-w-lg" onEscapeKeyDown={e => { if (lock.current) e.preventDefault(); }} onPointerDownOutside={e => { if (lock.current) e.preventDefault(); }}><DialogHeader><DialogTitle>Editar meta de captação</DialogTitle><DialogDescription>Atualize a quantidade e o prazo desta reserva. A meta não compromete o estoque.</DialogDescription></DialogHeader>
     <form className="space-y-4" onSubmit={e => void salvar(e)}>
-      <label className="block space-y-1 text-sm">Material<select aria-label="Material" required disabled={Boolean(reserva) || salvando} className={`${campo} w-full`} value={produto} onChange={e => setProduto(e.target.value)}><option value="">Selecione o material</option>{itens.map(i => <option key={i.id} value={i.id}>{i.name} · {i.unit}</option>)}</select></label>
-      <div className="grid gap-3 sm:grid-cols-2"><label className="block space-y-1 text-sm">Quantidade ({itens.find(i => i.id === produto)?.unit ?? "unidade do material"})<Input required type="number" min="0.001" max="999999999.999" step="0.001" value={quantidade} onChange={e => setQuantidade(e.target.value)} disabled={salvando} /></label><label className="block space-y-1 text-sm">Prazo<Input required type="date" value={prazo} onChange={e => setPrazo(e.target.value)} disabled={salvando} /></label></div>
-      {!reserva && <><label className="block space-y-1 text-sm">Nome do contato<Input required maxLength={120} value={comprador} onChange={e => setComprador(e.target.value)} disabled={salvando} /></label><label className="block space-y-1 text-sm">Telefone do contato<Input required type="tel" maxLength={20} value={telefone} onChange={e => setTelefone(e.target.value)} disabled={salvando} /></label></>}
+      <p className="text-sm"><span className="text-muted-foreground">Material: </span>{reserva.itemName}</p>
+      <div className="grid gap-3 sm:grid-cols-2"><label className="block space-y-1 text-sm">Quantidade ({itens.find(i => i.id === reserva.itemId)?.unit ?? reserva.unit})<Input required type="number" min="0.001" max="999999999.999" step="0.001" value={quantidade} onChange={e => setQuantidade(e.target.value)} disabled={salvando} /></label><label className="block space-y-1 text-sm">Prazo<Input required type="date" value={prazo} onChange={e => setPrazo(e.target.value)} disabled={salvando} /></label></div>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
-      <DialogFooter><Button type="button" variant="outline" disabled={salvando} onClick={fechar}>Cancelar</Button><Button type="submit" disabled={salvando || !produto}>{salvando ? "Salvando…" : "Salvar reserva"}</Button></DialogFooter>
+      <DialogFooter><Button type="button" variant="outline" disabled={salvando} onClick={fechar}>Cancelar</Button><Button type="submit" disabled={salvando}>{salvando ? "Salvando…" : "Salvar reserva"}</Button></DialogFooter>
     </form>
   </DialogContent></Dialog>;
 }
