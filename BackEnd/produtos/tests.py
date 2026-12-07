@@ -204,6 +204,55 @@ class TestesIsolamentoEmpresasEstoque(TestCase):
         compromisso.refresh_from_db()
         self.assertEqual(compromisso.quantidade_reservada, Decimal("2"))
 
+    def test_concluir_meta_coberta_preserva_saldo_e_historico_de_movimentacoes(self):
+        reserva = criar_reserva_produto(self.produto_a, {
+            "quantity": Decimal("5"), "unitPrice": Decimal("0"),
+            "buyerName": "Contato de teste", "buyerPhone": "11999990003",
+        })
+        movimentos = self.produto_a.movimentacoes.count()
+        self.autenticar_como(self.empresa_a)
+        url = f"/api/inventory/reservations/{reserva.pk}/"
+        resposta = self.client.patch(url, {"status": "finalizada"}, format="json")
+        self.assertEqual(resposta.status_code, 200)
+        reserva.refresh_from_db()
+        self.produto_a.refresh_from_db()
+        self.assertEqual(reserva.situacao, "finalizada")
+        self.assertIsNotNone(reserva.data_finalizacao)
+        self.assertEqual(self.produto_a.quantidade, Decimal("10"))
+        self.assertEqual(self.produto_a.movimentacoes.count(), movimentos)
+        self.assertEqual(self.client.patch(url, {"status": "finalizada"}, format="json").status_code, 400)
+
+    def test_conclusao_de_meta_exige_cobertura_apos_outros_compromissos(self):
+        reserva = criar_reserva_produto(self.produto_a, {
+            "quantity": Decimal("8"), "unitPrice": Decimal("0"),
+            "buyerName": "Contato de teste", "buyerPhone": "11999990003",
+        })
+        criar_reserva_produto(self.produto_a, {
+            "quantity": Decimal("4"), "unitPrice": Decimal("1"), "buyerCompanyId": self.empresa_b.pk,
+        })
+        self.autenticar_como(self.empresa_a)
+        resposta = self.client.get("/api/inventory/reservations/")
+        meta = next(r for r in resposta.data["items"] if r["id"] == str(reserva.pk))
+        self.assertEqual(meta["missingQuantity"], 2)
+        with self.assertRaises(ErroRegraNegocio):
+            atualizar_reserva_produto(reserva, "finalizada")
+        self.produto_a.refresh_from_db()
+        self.assertEqual(self.produto_a.quantidade, Decimal("10"))
+        reserva.refresh_from_db()
+        self.assertNotEqual(reserva.situacao, "finalizada")
+
+    def test_compromisso_finalizado_nao_registra_saida_duas_vezes(self):
+        reserva = criar_reserva_produto(self.produto_a, {
+            "quantity": Decimal("4"), "unitPrice": Decimal("1"), "buyerCompanyId": self.empresa_b.pk,
+        })
+        atualizar_reserva_produto(reserva, "finalizada")
+        movimentos = self.produto_a.movimentacoes.count()
+        with self.assertRaises(ErroRegraNegocio):
+            atualizar_reserva_produto(reserva, "finalizada")
+        self.produto_a.refresh_from_db()
+        self.assertEqual(self.produto_a.quantidade, Decimal("6"))
+        self.assertEqual(self.produto_a.movimentacoes.count(), movimentos)
+
     def test_compromisso_com_compradora_impede_venda_excedente_e_saida_manual(self):
         reserva = criar_reserva_produto(self.produto_a, {
             "quantity": Decimal("7.000"), "unitPrice": Decimal("3.00"), "buyerCompanyId": self.empresa_b.pk,

@@ -4,6 +4,7 @@ from rest_framework import serializers
 from anuncios.models import Reserva
 from produtos.models import MovimentacaoEstoque, Produto
 from produtos.consultas import quantidade_comprometida_carregada
+from produtos.disponibilidade import quantidade_comprometida
 
 
 class SerializadorProduto(serializers.ModelSerializer):
@@ -314,7 +315,11 @@ class SerializadorReserva(serializers.ModelSerializer):
         return float(reserva.produto.quantidade)
 
     def obter_quantidade_faltante(self, reserva):
-        faltante = reserva.quantidade_reservada - reserva.produto.quantidade
+        comprometido = quantidade_comprometida(
+            reserva.produto_id,
+            id_reserva_excluida=reserva.pk if reserva.modalidade == "compromisso" else None,
+        )
+        faltante = reserva.quantidade_reservada - (reserva.produto.quantidade - comprometido)
         return float(max(faltante, Decimal("0")))
 
     def obter_quantidade(self, reserva):

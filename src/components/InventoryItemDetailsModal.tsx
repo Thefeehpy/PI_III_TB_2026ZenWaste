@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -63,6 +64,7 @@ function ItemDetails({
   onOpenChange,
   onItemDeleted,
 }: InventoryItemDetailsModalProps & { item: ItemEstoque }) {
+  const navigate = useNavigate();
   const [action, setAction] = useState<ItemAction | null>(null);
   const [deleting, setDeleting] = useState(false);
   const actionButton = useRef<HTMLButtonElement | null>(null);
@@ -289,6 +291,7 @@ function ItemDetails({
           </div>
         </footer>
 
+        <Button variant="link" className="px-0" onClick={() => { onOpenChange(false); navigate(`/dashboard/inventory?aba=reservas&material=${encodeURIComponent(item.id)}`); }}>Gerenciar todas as reservas deste material</Button>
         <InventoryReservationModal
           item={item}
           open={action === "reservation" || action === "delete-reservation"}

@@ -189,7 +189,7 @@ def atualizar_reserva_produto(reserva, situacao_solicitada=None, *, dados=None):
     reserva.produto = produto
     if reserva.pedido_id:
         raise ErroRegraNegocio({"message": "Reservas vinculadas a pedidos devem ser alteradas pelo fluxo do pedido."})
-    if reserva.situacao in ("finalizada", "cancelada"):
+    if reserva.situacao in ("finalizada", "cancelada", "expirada"):
         raise ErroRegraNegocio({"message": "Reservas finalizadas nao podem ser alteradas."})
     if dados is not None:
         if reserva.modalidade != "captacao" or reserva.situacao not in SITUACOES_RESERVA_ABERTA:
@@ -210,10 +210,16 @@ def atualizar_reserva_produto(reserva, situacao_solicitada=None, *, dados=None):
         atualizar_reservas_produto(produto)
         return reserva
     if situacao_solicitada == "finalizada":
-        registrar_movimentacao_estoque(produto, produto.empresa, {
-            "type": "saida", "quantity": reserva.quantidade_reservada,
-            "note": f"Venda finalizada pela reserva #{reserva.pk}",
-        }, id_reserva_excluida=reserva.pk)
+        _exigir_produto_ativo(produto)
+        if reserva.modalidade == "captacao":
+            if calcular_situacao_reserva(produto, reserva.quantidade_reservada) != "pronta":
+                raise ErroRegraNegocio({"message": "A meta de captacao ainda nao esta coberta pelo saldo disponivel."})
+            # Atingir uma meta nao representa venda nem retirada de material.
+        else:
+            registrar_movimentacao_estoque(produto, produto.empresa, {
+                "type": "saida", "quantity": reserva.quantidade_reservada,
+                "note": f"Venda finalizada pela reserva #{reserva.pk}",
+            }, id_reserva_excluida=reserva.pk)
         reserva.situacao = "finalizada"
         reserva.data_finalizacao = timezone.now()
         reserva.save(update_fields=["situacao", "data_finalizacao"])

@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { InventoryReservations } from "@/components/InventoryReservations";
 import {
   AlertTriangle,
   ArrowRight,
@@ -7,7 +9,6 @@ import {
   CheckCircle2,
   Plus,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,6 +25,9 @@ import { useEstoque } from "@/contexts/InventoryContext";
 import type { ItemEstoque } from "@/types/estoque";
 
 export default function Inventory() {
+  const [params, setParams] = useSearchParams();
+  const abaReservas = params.get("aba") === "reservas";
+  const trocarAba = (reservas: boolean) => setParams(p => { if (reservas) p.set("aba", "reservas"); else { p.delete("aba"); p.delete("material"); } return p; });
   const [modalOpen, setModalOpen] = useState(false);
   const [detailsModalOpen, setDetailsModalOpen] = useState(false);
   const [movementsModalOpen, setMovementsModalOpen] = useState(false);
@@ -45,40 +49,17 @@ export default function Inventory() {
 
   return (
     <div className="space-y-8">
-      <Card className="overflow-hidden rounded-[32px] border-border/70 bg-card shadow-[0_20px_60px_rgba(15,23,42,0.08)]">
-        <CardContent className="relative p-6 md:p-8">
-          <div className="absolute -right-10 top-0 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
-          <div className="absolute bottom-0 left-0 h-32 w-32 rounded-full bg-info/10 blur-3xl" />
-          <div className="relative flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
-            <div className="max-w-3xl space-y-4">
-              <Badge
-                variant="outline"
-                className="rounded-full border-border/80 bg-muted/40 px-3 py-1"
-              >
-                Estoque com histórico operacional e reserva por produto
-              </Badge>
-              <div>
-                <h2 className="text-3xl font-semibold tracking-tight text-foreground">
-                  Controle de Estoque
-                </h2>
-                <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground sm:text-base">
-                  Gerencie materiais, acompanhe reservas e consulte o histórico
-                  de entradas e saídas.
-                </p>
-              </div>
-            </div>
-            <Button
-              translate="no"
-              onClick={() => setModalOpen(true)}
-              className="h-12 shrink-0 gap-2 rounded-2xl px-5"
-            >
-              <Plus className="h-4 w-4" />
-              Cadastrar estoque
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border bg-card p-6 shadow-sm">
+        <div><h1 className="font-display text-2xl font-semibold tracking-tight">Controle de Estoque</h1><p className="mt-2 text-sm text-muted-foreground">Materiais, reservas e movimentações em um só lugar.</p></div>
+        {!abaReservas && <Button translate="no" onClick={() => setModalOpen(true)} className="rounded-xl"><Plus className="h-4 w-4" />Cadastrar estoque</Button>}
+      </header>
 
+      <div role="tablist" aria-label="Áreas do estoque" className="flex gap-2 border-b pb-2">
+        <Button id="aba-materiais" role="tab" tabIndex={abaReservas ? -1 : 0} aria-selected={!abaReservas} aria-controls="painel-estoque" variant="ghost" className={!abaReservas ? "bg-primary/10 text-primary hover:bg-primary/15" : "text-muted-foreground"} onClick={() => trocarAba(false)} onKeyDown={e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); trocarAba(true); document.getElementById("aba-reservas")?.focus(); } }}>Materiais</Button>
+        <Button id="aba-reservas" role="tab" tabIndex={abaReservas ? 0 : -1} aria-selected={abaReservas} aria-controls="painel-estoque" variant="ghost" className={abaReservas ? "bg-primary/10 text-primary hover:bg-primary/15" : "text-muted-foreground"} onClick={() => trocarAba(true)} onKeyDown={e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); trocarAba(false); document.getElementById("aba-materiais")?.focus(); } }}>Reservas</Button>
+      </div>
+      <div id="painel-estoque" role="tabpanel" aria-labelledby={abaReservas ? "aba-reservas" : "aba-materiais"} className="space-y-6">
+      {abaReservas ? <InventoryReservations /> : <>
       <div
         data-testid="inventory-summary-cards"
         className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
@@ -203,6 +184,8 @@ export default function Inventory() {
         </CardContent>
       </Card>
 
+      </>}
+      </div>
       <CreateItemModal open={modalOpen} onOpenChange={setModalOpen} />
       <InventoryItemDetailsModal
         item={selectedItem}

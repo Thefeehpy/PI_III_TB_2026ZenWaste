@@ -20,7 +20,6 @@ import Dashboard from "./pages/Dashboard";
 import Inventory from "./pages/Inventory";
 import CreateAd from "./pages/CreateAd";
 import MyAds from "./pages/MyAds";
-import Reservations from "./pages/Reservations";
 import Coletas from "./pages/Coletas";
 import FreightAudit from "./pages/FreightAudit";
 import DriverDeliveries from "./pages/DriverDeliveries";
@@ -87,7 +86,7 @@ const App = () => (
                     <Route path="/dashboard" element={<DashboardLayout />}>
                       <Route index element={<Dashboard />} />
                       <Route path="inventory" element={<Inventory />} />
-                      <Route path="reservations" element={<Reservations />} />
+                      <Route path="reservations" element={<Navigate to="/dashboard/inventory?aba=reservas" replace />} />
                       <Route path="coletas" element={<Coletas />} />
                       <Route path="notifications" element={<Navigate to="/dashboard?notificacoes=1" replace />} />
                       <Route path="ads" element={<MyAds />} />

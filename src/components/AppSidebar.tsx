@@ -22,7 +22,6 @@ const dashboardItems = [
   { title: "Visão Geral", url: "/dashboard", icon: LayoutDashboard },
   { title: "Estoque", url: "/dashboard/inventory", icon: Package },
   { title: "Relatórios ESG", url: "/dashboard/esg", icon: Leaf },
-  { title: "Reservas", url: "/dashboard/reservations", icon: ClipboardCheck },
   { title: "Coletas", url: "/dashboard/coletas", icon: CalendarClock },
   { title: "Auditoria de Fretes", url: "/dashboard/freight-audit", icon: Truck },
   { title: "MTR Inteligente", url: "/dashboard/mtr", icon: ClipboardCheck },

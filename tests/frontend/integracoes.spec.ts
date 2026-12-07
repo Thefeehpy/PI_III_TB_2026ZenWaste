@@ -48,9 +48,12 @@ test("a falha do marketplace não publica anúncios fictícios e permite nova te
 test("reservas exibem a compradora e o pedido registrados pela API", async ({ page }) => {
   await prepararApi(page);
   await page.goto("/dashboard/reservations");
+  await expect(page).toHaveURL(/\/dashboard\/inventory\?aba=reservas/);
   await expect(page.getByText("Compradora registrada", { exact: true })).toBeVisible();
   await expect(page.getByText("Pedido vinculado", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Detalhes da reserva/ }).click();
   await expect(page.getByText("Observação da negociação", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Abrir pedido" })).toHaveAttribute("href", "/orders/pedido-teste");
 });
 
 test("a bolsa informa indisponibilidade em vez de substituir a API por preços simulados", async ({ page }) => {
