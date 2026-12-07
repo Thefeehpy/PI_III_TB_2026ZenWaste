@@ -16,6 +16,7 @@ urlpatterns=[
     path('despachos/<uuid:id>/pdf-ensaio/',PDFEnsaioIndependente.as_view()),
     path('despachos/<uuid:id>/executar-simulacao/',v.ExecutarSimulacaoSIGOR.as_view()),
     path('despachos/<uuid:id>/reconciliacoes/',v.ReconciliacaoSIGOR.as_view()),
+    path('despachos/<uuid:id>/conferencias-comerciais/',v.ConferenciaComercialSIGOR.as_view()),
     path('despachos/<uuid:id>/solicitacoes-emissao/',v.SolicitacaoEmissaoSIGOR.as_view()),
     path('despachos/<uuid:id>/emitir/',v.EmissaoGovernamentalSIGOR.as_view()),
 ]

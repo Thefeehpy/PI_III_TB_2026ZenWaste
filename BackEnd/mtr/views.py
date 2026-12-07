@@ -147,7 +147,7 @@ class PainelMTR(VisaoMTR):
 class ExclusaoRascunhoMTR(VisaoMTR):
     def post(self, request, id):
         from mtr.painel import excluir
-        dados = self.entrada(contratos.ExclusaoRascunhoMTR)
+        dados = self.entrada(contratos.VersaoRascunhoMTR)
         return self.comando(f'excluir-rascunho:{id}', dados, lambda: excluir(self.empresa, id, dados))
 
 
@@ -187,6 +187,15 @@ class PreparacaoMTR(VisaoMTR):
             return self.comando(f'operacional-preparar:{id}',data,lambda:preparar(self.empresa,id,data,op),op,conferir=conferir)
         op=self.operador('pode_autorizar'); data=self.entrada(contratos.PreparacaoMTR)
         return self.comando(f'preparar:{id}',data,lambda:s.preparar(self.empresa,id,data,op),op)
+
+
+class RegularizacaoQuantidadeMTR(VisaoMTR):
+    def post(self, request, id):
+        from mtr.operacional import reabrir_quantidade
+
+        op = self.operador('pode_revisar')
+        dados = self.entrada(contratos.VersaoRascunhoMTR)
+        return self.comando(f'reabrir-quantidade:{id}', dados, lambda: reabrir_quantidade(self.empresa, id, dados, op), op)
 
 
 class IntencaoMTR(VisaoMTR):

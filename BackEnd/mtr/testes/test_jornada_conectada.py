@@ -1,9 +1,12 @@
 """PostgreSQL descartavel e dados ficticios; nenhuma evidencia governamental real."""
 from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from fretes.test_integracao import CenarioFretes
 from pedidos import test_fluxo_frete as fluxo
@@ -14,8 +17,7 @@ from mtr.sigor import ambiental as a
 from mtr.servicos_mvp import sessao_operador
 
 
-@override_settings(DEBUG=True, INTEGRACAO_PAGAMENTO='sandbox')
-class JornadaConectada(CenarioFretes, TestCase):
+class JornadaComercial(CenarioFretes):
     comprar = fluxo.TestesCompraComFrete.comprar
     carga = fluxo.TestesCompraComFrete.carga
     cotado = fluxo.TestesCompraComFrete.cotado
@@ -75,13 +77,17 @@ class JornadaConectada(CenarioFretes, TestCase):
         caps = self.catalogos()
         atual = self.obter()
         dados = {**atual['preenchimento']['dados_sugeridos'], 'resCodigoIbama':'010101',
-            'origem_codigo':'captura_sigor', 'uniCodigo':'3', 'traCodigo':'4', 'tieCodigo':'4', 'tiaCodigo':'26', 'claCodigo':'42'}
+            'origem_codigo':'captura_sigor', 'marQuantidade':'0.002', 'uniCodigo':'3',
+            'traCodigo':'4', 'tieCodigo':'4', 'tiaCodigo':'26', 'claCodigo':'42'}
         contexto = {**atual['contexto'], 'dados_simulados':False,
             'capturas_catalogos':caps, 'evidencia_classificacao':'b'*64}
         salvo = self.salvar(dados, contexto)
         self.assertEqual(salvo.status_code, 200, salvo.data)
         return salvo.data
 
+
+@override_settings(DEBUG=True, INTEGRACAO_PAGAMENTO='sandbox')
+class JornadaConectada(JornadaComercial, TestCase):
     def test_compra_paga_prefill_quantidade_partes_material_rota_sem_inferir_destinador(self):
         atual = self.obter()
         self.assertEqual(atual['dados']['marQuantidade'], '2.000')
@@ -193,7 +199,8 @@ class JornadaConectada(CenarioFretes, TestCase):
         rev = RevisaoAmbientalSIGOR.objects.get(rascunho=self.r)
         self.assertEqual(VinculoAmbientalSIGOR.objects.count(), 3)
         self.assertEqual(CapturaCatalogoSIGOR.objects.count(), 8)
-        self.assertEqual(rev.snapshot['dados']['marQuantidade'], '2.000')
+        self.assertEqual(rev.snapshot['dados']['marQuantidade'], '0.002')
+        self.assertEqual(rev.snapshot['comparacao_quantidade'], 'EQUIVALENTE')
         anterior = next(i['valor'] for i in rev.snapshot['procedencia']['campos'] if i['campo']=='cnpj_compradora')
         Empresa.objects.filter(pk=self.compradora.pk).update(cnpj='00000000009999')
         detalhe=self.obter()
@@ -225,5 +232,203 @@ class JornadaConectada(CenarioFretes, TestCase):
         self.assertEqual(rev.snapshot['contexto_operacional']['justificativa_quantidade'], contexto['justificativa_quantidade'])
         self.frete.refresh_from_db()
         self.assertEqual(str(self.frete.quantidade), '2.000')
+        preparo = self.api.post(self.path+'intencoes/', {'versao':resposta.data['versao'],
+            'modo':'HOMOLOGACAO', 'confirmar_preparacao':True},
+            format='json', HTTP_IDEMPOTENCY_KEY=str(uuid4()), HTTP_X_MTR_ACTOR_TOKEN=self.token)
+        self.assertEqual(preparo.status_code, 422, preparo.data)
+        self.assertEqual(preparo.data['codigo'], 'QUANTIDADE_EXIGE_REGULARIZACAO')
         type(self.frete).objects.filter(pk=self.frete.pk).update(quantidade='1.500')
         self.assertTrue(self.obter()['preenchimento']['divergencia_quantidade'])
+        type(self.frete).objects.filter(pk=self.frete.pk).update(quantidade='2.000')
+        reaberto = self.api.post(self.path+'regularizacao-quantidade/', {'versao':resposta.data['versao']},
+            format='json', HTTP_IDEMPOTENCY_KEY=str(uuid4()), HTTP_X_MTR_ACTOR_TOKEN=self.token)
+        self.assertEqual(reaberto.status_code, 200, reaberto.data)
+        self.assertEqual(reaberto.data['estado'], 'RASCUNHO')
+        self.assertIsNone(reaberto.data['revisao'])
+        corrigido = self.salvar(salvo['dados'], salvo['contexto'])
+        self.assertEqual(corrigido.status_code, 200, corrigido.data)
+        nova = self.api.post(self.path+'revisoes/', {'versao':corrigido.data['versao'], 'confirmacoes':conf},
+            format='json', HTTP_IDEMPOTENCY_KEY=str(uuid4()), HTTP_X_MTR_ACTOR_TOKEN=self.token)
+        self.assertEqual(nova.status_code, 201, nova.data)
+        self.assertFalse(nova.data['preenchimento']['divergencia_quantidade'])
+        self.assertEqual(RevisaoAmbientalSIGOR.objects.filter(rascunho=self.r).count(), 2)
+        rev.refresh_from_db()
+        self.assertEqual(rev.snapshot['comparacao_quantidade'], 'QUANTIDADE_DIVERGENTE')
+
+    def test_quantidade_comercial_exige_dimensao_e_fator_exatos(self):
+        from mtr.preenchimento import comparar_quantidade
+
+        for quantidade, unidade, ambiental, codigo, capacidade, resultado in (
+            ('1', 'kg', '1', '3', '0.001', 'QUANTIDADE_DIVERGENTE'),
+            ('1', 'kg', '0.001', '3', '0.001', 'EQUIVALENTE'),
+            ('0.001', 't', '1', '2', '0.001', 'EQUIVALENTE'),
+            ('1', 'kg', '1', '21', '0.001', 'DIMENSOES_INCOMPATIVEIS'),
+            ('1', 'saca', '1', '1', '0.001', 'EQUIVALENCIA_DESCONHECIDA'),
+            ('1', 'kg', '1', '9999', '0.001', 'EQUIVALENCIA_DESCONHECIDA'),
+            ('1', 'kg', '1', '2', '0.000', 'CAPACIDADE_DIVERGENTE'),
+            ('1000', 'l', '1', '20', '0.001', 'EQUIVALENTE'),
+        ):
+            with self.subTest(quantidade=quantidade, unidade=unidade, ambiental=ambiental, codigo=codigo):
+                frete = SimpleNamespace(quantidade=Decimal(quantidade), unidade=unidade,
+                                        peso_toneladas=Decimal(capacidade))
+                rascunho = SimpleNamespace(frete_id=1, frete=frete, ambiente='HOMOLOGACAO', contexto={},
+                                           dados={'marQuantidade':ambiental, 'uniCodigo':codigo})
+                self.assertEqual(comparar_quantidade(rascunho), resultado)
+
+
+@override_settings(DEBUG=True, INTEGRACAO_PAGAMENTO='sandbox')
+class JornadaComercialTransporteFalso(JornadaComercial, TransactionTestCase):
+    def post(self, path, dados, *, api=None, token=None):
+        return (api or self.api).post(path, dados, format='json', HTTP_IDEMPOTENCY_KEY=str(uuid4()),
+            HTTP_X_MTR_ACTOR_TOKEN=self.token if token is None else token)
+
+    def test_do_pagamento_a_consulta_com_pdf_sem_reemitir(self):
+        from mtr.models import DespachoSIGOR, SolicitacaoEmissaoSIGOR
+        from mtr.sigor import conferencia_comercial as conf, escrita
+        from mtr.sigor.documentos import ClienteDocumentosHomologacao
+        from mtr.sigor.emissao_controlada import AutoridadeEmissaoAPI10, registrar_concessao
+        from mtr.sigor.leitura import Operacao, RespostaPrivada
+        from mtr.sigor.privacidade import CredenciaisSIGOR
+        from mtr.sigor.simulacao import TransporteDespachoSimulado
+        from mtr.sigor_contrato import json_wire
+
+        salvo = self.entrada_completa()
+        self.frete.refresh_from_db()
+        self.assertEqual(self.frete.pedido.situacao, 'paid')
+        self.assertEqual(self.frete.contratacao_pedido.situacao, 'contratado')
+        revisao = self.post(self.path+'revisoes/', {'versao':salvo['versao'], 'confirmacoes':dict.fromkeys(a.CONFIRMACOES, True)})
+        self.assertEqual(revisao.status_code, 201, revisao.data)
+        preparado = self.post(self.path+'intencoes/', {'versao':revisao.data['versao'],
+            'modo':'HOMOLOGACAO', 'confirmar_preparacao':True})
+        self.assertEqual(preparado.status_code, 201, preparado.data)
+        alvo = DespachoSIGOR.objects.get(pk=preparado.data['despacho']['id'])
+        sigor = f'/api/mtr/sigor/despachos/{alvo.pk}/'
+        gerador = alvo.revisao.snapshot['vinculos']['GERADOR']
+        conta = {'unidade':gerador['unidade'], 'gerador_cnpj':self.vendedora.cnpj,
+                 'credencial_ref':'CONTA_FICTICIA', 'operador_id':self.op.pk}
+        cfg = {str(self.vendedora.pk):conta}
+        pdf = b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n'
+        teste = self
+
+        class AutoridadeFicticia(AutoridadeEmissaoAPI10):
+            def verificar(self, escopo, assinatura):
+                teste.assertEqual(assinatura, 'ASSINATURA-DE-TESTE')
+
+        def resposta_api10(port, wire, conta, limite):
+            self.assertFalse(connection.in_atomic_block)
+            self.assertEqual(wire, alvo.payload_wire)
+            return TransporteDespachoSimulado().enviar(wire)
+
+        def resposta_pdf(cliente, operacao, numero):
+            self.assertFalse(connection.in_atomic_block)
+            self.assertEqual((operacao, numero), ('pdf', '999999999999'))
+            return pdf
+
+        liberacao = {'intencao_id':str(alvo.pk), 'referencia':alvo.referencia,
+                     'snapshot_sha256':alvo.revisao.resumo, 'payload_sha256':alvo.resumo}
+        with self.settings(MTR_SIGOR_CONTAS=cfg, MTR_SIGOR_EXECUTOR_REFERENCIA='TESTE-COMERCIAL',
+                MTR_SIGOR_API10_LIBERACAO=liberacao), \
+                patch('urllib.request.build_opener', side_effect=AssertionError('HTTP real proibido')) as rede, \
+                patch.object(escrita.TransporteAPI10Homologacao, 'enviar', autospec=True, side_effect=resposta_api10) as api10, \
+                patch.object(ClienteDocumentosHomologacao, '_enviar', autospec=True, side_effect=resposta_pdf) as api11:
+            self.assertEqual(self.post(sigor+'conferencias-comerciais/', {'confirmar':True}).status_code, 409)
+            self.assertEqual(self.post(sigor+'emitir/', {}).status_code, 403)
+            api10.assert_not_called()
+            pedido = self.post(sigor+'solicitacoes-emissao/', {})
+            self.assertEqual(pedido.status_code, 201, pedido.data)
+            solicitacao = SolicitacaoEmissaoSIGOR.objects.get(pk=pedido.data['id'])
+            agora = timezone.now()
+            escopo = {**solicitacao.escopo, 'inicio':(agora-timedelta(seconds=3)).isoformat(),
+                      'fim':(agora+timedelta(minutes=5)).isoformat(), 'aprovador':'APROVADOR FICTICIO',
+                      'evidencia_aprovacao':'d'*64}
+            registrar_concessao(solicitacao, escopo, 'ASSINATURA-DE-TESTE', AutoridadeFicticia())
+            envio = self.post(sigor+'emitir/', {})
+            self.assertEqual(envio.status_code, 202, envio.data)
+            alvo.refresh_from_db()
+            self.assertEqual((alvo.estado, alvo.tentativas), ('CONFIRMADA', 1))
+            self.assertEqual(self.obter()['documento']['consulta'], 'PENDENTE')
+            for participante in (self.vendedora, self.compradora, self.transportadora):
+                documento = self.cliente(participante).get(f'/api/mtr/fretes/{self.frete.pk}/documento/')
+                self.assertEqual((documento.status_code, documento.content), (200, pdf))
+            self.assertEqual(self.cliente(self.terceira).get(f'/api/mtr/fretes/{self.frete.pk}/documento/').status_code, 404)
+
+            leitura = sigor+'conferencias-comerciais/'
+            self.assertEqual(self.post(leitura, {'confirmar':True}).status_code, 403)
+            self.assertEqual(self.post(leitura, {'confirmar':False}).status_code, 422)
+            self.assertEqual(self.post(leitura, {'confirmar':True}, token='').status_code, 403)
+            self.assertEqual(self.post(leitura, {'confirmar':True}, api=self.cliente(self.terceira)).status_code, 403)
+            for empresa, codigo in ((self.vendedora, 403), (self.terceira, 404)):
+                pessoa = get_user_model().objects.create_user(username=f'outra-pessoa-{empresa.pk}',
+                    password='SOMENTE-TESTE', first_name='Outra', last_name='Pessoa')
+                OperadorMTR.objects.create(usuario=pessoa, empresa=empresa,
+                    pode_autorizar=True, verificado_homologacao=True)
+                token = sessao_operador(empresa, pessoa.username, 'SOMENTE-TESTE')['token_operador']
+                self.assertEqual(self.post(leitura, {'confirmar':True}, api=self.cliente(empresa), token=token).status_code, codigo)
+            consulta = TransporteDespachoSimulado().consultar(alvo.payload_wire, None, gerador)._json()['objetoResposta']
+            tipo_resposta = 'SEM_REFERENCIA'
+            chamadas = []
+
+            class LeituraFicticia:
+                rede_real = False
+
+                def enviar(self, req):
+                    teste.assertFalse(connection.in_atomic_block)
+                    chamadas.append(req.operacao)
+                    if req.operacao == Operacao.AUTENTICAR:
+                        retorno = {'erro':False, 'objetoResposta':'token-api20-somente-teste'}
+                    else:
+                        teste.assertEqual(req.operacao, Operacao.CONSULTAR_REFERENCIA)
+                        teste.assertIn(alvo.referencia.encode(), req._para_http()[3])
+                        if tipo_resposta == 'TIMEOUT':
+                            raise TimeoutError('Retorno fictício')
+                        if tipo_resposta == 'MALFORMADA':
+                            return RespostaPrivada(200, 'application/json', b'[]')
+                        manifesto = dict(consulta)
+                        if tipo_resposta != 'SEM_REFERENCIA':
+                            manifesto['manSeuCodigo'] = alvo.referencia if tipo_resposta != 'REFERENCIA' else 'OUTRA'
+                        if tipo_resposta == 'NUMERO':
+                            manifesto['manNumero'] = '123'
+                        if tipo_resposta == 'UNIDADE':
+                            manifesto['parceiroDestinador'] = {**consulta['parceiroDestinador'], 'parCodigo':7}
+                        if tipo_resposta == 'RESIDUO':
+                            manifesto['listaManifestoResiduo'] = [{**consulta['listaManifestoResiduo'][0], 'marQuantidade':'1'}]
+                        retorno = {'erro':False, 'objetoResposta':[manifesto]}
+                    return RespostaPrivada(200, 'application/json', json_wire(retorno).encode())
+
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT current_database(), inet_server_port(), (pg_control_system()).system_identifier::text')
+                database, porta, system_id = cursor.fetchone()
+            ambiente = {'perfil':'MTR_ISOLADO', 'database':database, 'port':porta,
+                        'host':'127.0.0.1', 'system_id':system_id}
+            autorizacao = {**conf.escopo(alvo), 'usuario_id':self.op.usuario_id,
+                           **{k:conta[k] for k in ('unidade', 'gerador_cnpj', 'credencial_ref')},
+                           'valido_ate':(agora+timedelta(minutes=5)).isoformat()}
+            with self.settings(MTR_ISOLADO_ESPERADO=ambiente, MTR_SIGOR_OPERACOES_LEITURA=[conf.OPERACAO],
+                    MTR_SIGOR_TRANSPORTE_LEITURA=LeituraFicticia,
+                    MTR_SIGOR_PROVEDOR_CREDENCIAL=lambda ref: CredenciaisSIGOR('11111111111', 'SENHA-FICTICIA', str(conta['unidade']))):
+                for grant in ({}, {**autorizacao, 'operador_id':0}, {**autorizacao, 'unidade':7},
+                              {**autorizacao, 'gerador_cnpj':'00000000000000'},
+                              {**autorizacao, 'payload_sha256':'0'*64}, {**autorizacao, 'valido_ate':agora.isoformat()}):
+                    with self.settings(MTR_SIGOR_CONFERENCIAS_COMERCIAIS={str(alvo.pk):grant}):
+                        self.assertEqual(self.post(leitura, {'confirmar':True}).status_code, 403)
+                self.assertEqual(chamadas, [])
+                with self.settings(MTR_SIGOR_CONFERENCIAS_COMERCIAIS={str(alvo.pk):autorizacao}):
+                    for tipo_resposta, codigo in (
+                        ('SEM_REFERENCIA', 'CONSULTA_REFERENCIA_DIVERGENTE'), ('REFERENCIA', 'CONSULTA_REFERENCIA_DIVERGENTE'),
+                        ('NUMERO', 'CONSULTA_NUMERO_DIVERGENTE'), ('UNIDADE', 'CONSULTA_PARTICIPANTE_DIVERGENTE'),
+                        ('RESIDUO', 'CONSULTA_QUANTIDADE_DIVERGENTE'), ('TIMEOUT', 'CONSULTA_INCONCLUSIVA'),
+                        ('MALFORMADA', 'CONSULTA_INCONCLUSIVA'), ('OK', conf.CONFERIDA),
+                    ):
+                        resultado = self.post(leitura, {'confirmar':True})
+                        self.assertEqual(resultado.status_code, 200, resultado.data)
+                        self.assertEqual(resultado.data['codigo'], codigo)
+                        self.assertFalse(resultado.data['reutilizado'])
+                    self.assertTrue(self.post(leitura, {'confirmar':True}).data['reutilizado'])
+                self.assertEqual(self.post(leitura, {'confirmar':True}).status_code, 403)
+            self.assertEqual(chamadas, [Operacao.AUTENTICAR, Operacao.CONSULTAR_REFERENCIA]*8)
+            self.assertEqual(self.obter()['documento']['consulta'], 'CONFERIDA')
+            self.assertEqual(alvo.eventos.filter(acao=conf.EVENTO).count(), 8)
+            self.assertEqual(self.post(sigor+'emitir/', {}).status_code, 403)
+            api10.assert_called_once()
+            api11.assert_called_once()
+            rede.assert_not_called()

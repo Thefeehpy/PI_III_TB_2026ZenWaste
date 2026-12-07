@@ -1,7 +1,7 @@
 """Contrato API10 tipado e codec decimal. Transporte de escrita real permanece bloqueado."""
 from dataclasses import dataclass, asdict
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import json
 import re
 
@@ -53,6 +53,18 @@ def inteiro(valor):
     return n
 
 
+def quantidade(valor):
+    if isinstance(valor, bool) or not isinstance(valor, (str, int, Decimal)):
+        raise ErroContratoMTR('Quantidade inválida.')
+    try:
+        qtd = Decimal(valor)
+        if qtd.is_finite() and 0 < qtd < Decimal('1000000000') and qtd == qtd.quantize(Decimal('.001')):
+            return qtd
+    except InvalidOperation:
+        pass
+    raise ErroContratoMTR('Quantidade inválida.')
+
+
 def validar_dados(dados,cnpj_vendedora,*,catalogo=None):
     """Validações e catálogo deste MVP são explicitamente MOCK; não atestam habilitação real."""
     erros={}
@@ -81,11 +93,8 @@ def validar_dados(dados,cnpj_vendedora,*,catalogo=None):
             if codigo not in [r['codigo'] for r in cat[tipo]]: erros[campo]='Código não consta neste catálogo MOCK/versão.'
         except ErroContratoMTR as e: erros[campo]=str(e)
     try:
-        v=dados.get('marQuantidade')
-        if isinstance(v,(bool,float)) or not isinstance(v,(str,int,Decimal)): raise ValueError()
-        qtd=Decimal(v)
-        if not qtd.is_finite() or not Decimal('0')<qtd<Decimal('1000000000') or qtd!=qtd.quantize(Decimal('.001')): raise ValueError()
-    except Exception: erros['marQuantidade']='Confirme quantidade positiva com até três casas decimais.'
+        quantidade(dados.get('marQuantidade'))
+    except ErroContratoMTR: erros['marQuantidade']='Confirme quantidade positiva com até três casas decimais.'
     if dados.get('dataExpedicao'):
         try:
             dt=datetime.fromisoformat(dados['dataExpedicao'])

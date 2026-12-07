@@ -17,6 +17,12 @@ const codigos = [
   ["estados-fisicos", "tieCodigo", "Estado físico"], ["classes", "claCodigo", "Classe"],
   ["acondicionamentos", "tiaCodigo", "Acondicionamento"], ["tratamentos", "traCodigo", "Tratamento"],
 ] as const;
+const pendenciasQuantidade: Record<string, string> = {
+  EQUIVALENCIA_DESCONHECIDA: "Ainda não há equivalência verificada para as unidades informadas.",
+  DIMENSOES_INCOMPATIVEIS: "As unidades comercial e ambiental medem grandezas diferentes.",
+  QUANTIDADE_DIVERGENTE: "A quantidade ambiental normalizada difere da remessa.",
+  CAPACIDADE_DIVERGENTE: "A massa ambiental excede a massa declarada para o frete.",
+};
 
 export function ComplementoComercialMTR({ manifesto, dados, contexto, alterar }: {
   manifesto:ManifestoOperacional; dados:DadosAmbientais; contexto:ContextoOperacional;
@@ -24,9 +30,8 @@ export function ComplementoComercialMTR({ manifesto, dados, contexto, alterar }:
 }) {
   const fonte=manifesto.preenchimento;
   if(!fonte)return null;
-  const quantidadeComercial=fonte.campos_comerciais.find(c=>c.campo==="quantidade_remessa")?.valor;
-  const quantidade=Number(dados.marQuantidade), remessa=Number(quantidadeComercial);
-  const divergente=String(dados.marQuantidade || "").trim()!=="" && quantidadeComercial!=null && Number.isFinite(quantidade) && Number.isFinite(remessa) && quantidade!==remessa;
+  const quantidadeSalva = dados.marQuantidade === manifesto.dados.marQuantidade && dados.uniCodigo === manifesto.dados.uniCodigo;
+  const divergente = quantidadeSalva && fonte.divergencia_quantidade;
   function codigo(campo:string, valor:string, descricao:string, capturas:Record<string,string>) {
     const novos={...dados,[campo]:valor};
     const refs={...contexto.capturas_catalogos,...capturas};
@@ -90,10 +95,10 @@ export function ComplementoComercialMTR({ manifesto, dados, contexto, alterar }:
       <Input value={String(dados.marQuantidade || "")} onChange={e=>alterar({...dados,marQuantidade:e.target.value},contexto)} />
       <small className="block text-muted-foreground">Sugestão: quantidade da remessa. Não representa pesagem comprovada. A unidade SIGOR exige seleção e conferência, sem conversão automática.</small>
     </label>
-    {divergente && <label className="block rounded-xl border border-warning p-3 text-sm">Justificativa para diferença de quantidade
+    {(divergente || !quantidadeSalva || contexto.justificativa_quantidade) && <label className={divergente ? "block rounded-xl border border-warning p-3 text-sm" : "block text-sm"}>Justificativa para divergência de quantidade ou unidade
       <Input maxLength={1000} value={contexto.justificativa_quantidade || ""}
         onChange={e=>alterar(dados,{...contexto,justificativa_quantidade:e.target.value})} />
-      <small className="block text-muted-foreground">Obrigatória se a quantidade ambiental for diferente da remessa. A diferença exige uma confirmação adicional na revisão.</small>
+      <small className="block text-muted-foreground">{divergente && pendenciasQuantidade[fonte.situacao_quantidade ?? ""]} O backend confere a equivalência. Divergências exigem justificativa e confirmação na revisão, além de regularização antes da emissão.</small>
     </label>}
     {Object.values(fonte.pendencias).map(msg=><p key={msg} role="alert" className="text-sm text-destructive">{msg}</p>)}
   </div>;

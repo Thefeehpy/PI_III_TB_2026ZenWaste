@@ -17,6 +17,7 @@ export interface PreenchimentoComercial {
   vinculos_disponiveis: VinculoAmbiental[]; pendencias: Record<string,string>;
   campos_protegidos: string[]; quantidade_origem: string; quantidade_expedida_confirmada: false;
   divergencia_quantidade: boolean;
+  situacao_quantidade?: string;
   habilitacao_ambiental_inferida: false;
 }
 export interface CatalogoLocal {
@@ -94,7 +95,7 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
   if(v.emissao_real_habilitada!==Boolean(v.despacho && objeto(v.despacho).emissao_real_habilitada))throw contrato();
   if (!Array.isArray(v.eventos)) throw contrato();
   const doc = objeto(v.documento); if (typeof doc.disponivel !== "boolean" || (doc.disponivel && (!v.despacho || !objeto(v.despacho).emissao_oficial || objeto(v.despacho).simulado))) throw contrato(); texto(doc.motivo);
-  if (doc.consulta !== undefined && (!v.despacho || !objeto(v.despacho).homologacao_ensaio
+  if (doc.consulta !== undefined && (!v.despacho || !(v.frete_id || objeto(v.despacho).homologacao_ensaio)
     || !objeto(v.despacho).emissao_oficial || typeof doc.consulta !== "string" || !["PENDENTE", "CONFERIDA", "INCONCLUSIVA"].includes(doc.consulta))) throw contrato();
   return v as unknown as ManifestoOperacional;
 }
@@ -142,6 +143,9 @@ export const operacionalMTR = {
     return enviar(`/rascunhos/${r.id}/revisoes/`, "POST", {versao:r.versao,confirmacoes},key,token).then(lerManifestoOperacional);
   },
   preparar(r: ManifestoOperacional, modo: "SIMULACAO" | "HOMOLOGACAO", key: string, token: string) { return enviar(`/rascunhos/${r.id}/intencoes/`, "POST", { versao: r.versao, modo, confirmar_preparacao: true }, key, token).then(lerManifestoOperacional); },
+  reabrirQuantidade(r: ManifestoOperacional, key: string, token: string) {
+    return enviar(`/rascunhos/${r.id}/regularizacao-quantidade/`, "POST", { versao: r.versao }, key, token).then(lerManifestoOperacional);
+  },
   async simular(r: ManifestoOperacional, cenario: string, key: string, token: string) {
     if (!r.despacho) throw contrato();
     const ack = objeto(await enviar(`/sigor/despachos/${r.despacho.id}/executar-simulacao/`, "POST", { cenario }, key, token));
@@ -159,6 +163,14 @@ export const operacionalMTR = {
     const ack=objeto(await enviar(`/sigor/despachos/${r.despacho.id}/emitir/`,"POST",{},key,token));
     if(ack.id!==r.despacho.id || ack.aceito!==true || ack.emissao_real_habilitada!==false)throw contrato();
     try{return await this.obter(r.id);}catch{throw contrato();}
+  },
+  async conferirConsultaComercial(r: ManifestoOperacional, token: string) {
+    if (!r.frete_id || !r.despacho?.emissao_oficial || !r.documento.consulta) throw contrato();
+    const resultado = objeto(await requisitar<unknown>(base + `/sigor/despachos/${r.despacho.id}/conferencias-comerciais/`, {
+      method: "POST", headers: { "X-MTR-Actor-Token": token }, body: JSON.stringify({ confirmar: true }),
+    }));
+    if (resultado.estado !== "CONFERIDA" && resultado.estado !== "INCONCLUSIVA") throw contrato();
+    return this.obter(r.id);
   },
   recibo: servicoMTR.recibo,
   sessao: servicoMTR.sessao,

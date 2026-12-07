@@ -143,7 +143,7 @@ def revisar_ambiental(empresa,rascunho_id,dados,op,*,piloto_independente=False):
     if DespachoSIGOR.objects.filter(rascunho=r).exists(): raise ErroMTR('DESPACHO_EXISTENTE','Retome a intenção existente; não crie outra referência.')
     if not isinstance(dados.get('vinculos'),dict) or set(dados['vinculos'])!=set(PAPEIS): raise ErroMTR('PARTICIPANTES_NECESSARIOS','Selecione as três unidades ambientais.',422)
     conf=dados.get('confirmacoes')
-    from mtr.preenchimento import conferir_quantidade,quantidade_divergente
+    from mtr.preenchimento import comparar_quantidade,conferir_quantidade,quantidade_divergente
     esperadas=CONFIRMACOES | ({'divergencia_quantidade'} if quantidade_divergente(r) else set())
     if not isinstance(conf,dict) or set(conf)!=esperadas or any(v is not True for v in conf.values()): raise ErroMTR('CONFIRMACOES_NECESSARIAS','Confirme participantes, classificação, quantidade, tratamento, condicionais e ambiente.',422)
     conferir_quantidade(r,conf)
@@ -170,6 +170,8 @@ def revisar_ambiental(empresa,rascunho_id,dados,op,*,piloto_independente=False):
         'catalogos':{p:{k:v for k,v in captura_dto(c).items() if k!='itens'} for p,c in caps.items()},'catalogo_validacao':selecionados,'confirmacoes':conf,
         'responsavel':op.identidade(),
         'habilitacao_origem':'DECLARACAO_EMPRESARIAL_COM_EVIDENCIA' if not op.usuario_id else 'DECLARACAO_INDIVIDUAL_COM_EVIDENCIA','emissao_real_habilitada':False}
+    if r.frete_id:
+        snapshot['comparacao_quantidade'] = comparar_quantidade(r)
     rev=RevisaoAmbientalSIGOR.objects.create(rascunho=r,operador=op,snapshot=primitivo(snapshot),resumo=hash_dados(snapshot))
     return {'id':str(rev.pk),'rascunho_id':str(r.pk),'resumo':rev.resumo,'emissao_real_habilitada':False},201
 
@@ -199,6 +201,9 @@ def preparar_despacho(empresa,rascunho_id,dados,op,*,piloto_independente=False):
     simulado=dados['modo']=='SIMULACAO'
     if not simulado and (any(v['simulado'] for v in s['vinculos'].values()) or any(c['simulado'] for c in s['catalogos'].values()) or r.dados.get('origem_codigo')=='fixture_fase1a'):
         raise ErroMTR('DADO_FICTICIO_BLOQUEADO','Fixtures ou capturas simuladas não podem compor uma intenção de homologação.',422)
+    if not simulado and r.frete_id:
+        from mtr.preenchimento import exigir_quantidade_regularizada
+        exigir_quantidade_regularizada(r)
     # UUID completo em Base32 (26 caracteres), sem truncar a identidade de 128 bits.
     id=uuid4(); ref='ZWM2'+b32encode(id.bytes).decode('ascii').rstrip('=')
     payload=construir_payload(s['dados'],s['responsavel']['nome'],ref,empresa.cnpj,catalogo=s['catalogo_validacao'])

@@ -58,7 +58,7 @@ def fingerprint_operacao(r):
 
 def procedencia(r):
     if r.frete_id:
-        revisao=RevisaoAmbientalSIGOR.objects.filter(rascunho=r).order_by('-criada_em').first()
+        revisao=RevisaoAmbientalSIGOR.objects.filter(rascunho=r, snapshot__versao_rascunho=r.versao).order_by('-criada_em').first()
         return revisao.snapshot['procedencia'] if revisao else s.fonte_comercial(r.empresa,r.frete)
     return {'origem':'EMPRESA_AUTENTICADA_E_DECLARACAO_OPERADOR','empresa_id':r.empresa_id,
             'quantidade':'INFORMADA_PELO_OPERADOR','frete_inferido':False,'validacao_governamental':False}
@@ -230,9 +230,30 @@ def preparar(empresa,id,entrada,op):
     return detalhe(r),201
 
 
+def reabrir_quantidade(empresa, id, entrada, op):
+    from mtr.preenchimento import DIVERGENCIAS, quantidade_divergente
+
+    r = s.rascunho_da_empresa(empresa, id, True)
+    s.versao(r, entrada['versao'])
+    op = s.operador_transacional(op, empresa, 'pode_revisar')
+    erro = s.ErroMTR('REGULARIZACAO_NAO_APLICAVEL', 'Reabra apenas uma revisão comercial com divergência e sem intenção.', 409)
+    if not r.frete_id or r.ambiente != 'HOMOLOGACAO' or r.estado != 'APROVADO' or DespachoSIGOR.objects.filter(rascunho=r).exists():
+        raise erro
+    rev = RevisaoAmbientalSIGOR.objects.filter(rascunho=r, snapshot__versao_rascunho=r.versao).order_by('-criada_em').first()
+    if not rev or not (rev.snapshot.get('confirmacoes', {}).get('divergencia_quantidade')
+                       or rev.snapshot.get('comparacao_quantidade') in DIVERGENCIAS or quantidade_divergente(r)):
+        raise erro
+    r.estado = 'RASCUNHO'
+    r.versao += 1
+    r.save(update_fields=['estado', 'versao', 'atualizado_em'])
+    s.evento(r, 'revisao_reaberta_para_regularizacao', op, revisao_id=str(rev.pk), snapshot_sha256=rev.resumo)
+    return detalhe(r), 200
+
+
 def detalhe(r):
     from mtr.sigor.despacho import despacho_dto
-    rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r).order_by('-criada_em').first()
+    from mtr.sigor import conferencia_comercial
+    rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r, snapshot__versao_rascunho=r.versao).order_by('-criada_em').first()
     d=DespachoSIGOR.objects.filter(rascunho=r).first()
     dto=despacho_dto(d) if d else None
     documento = getattr(r, 'documento_homologacao', None)
@@ -243,6 +264,8 @@ def detalhe(r):
             documento_exibido = projecao(d)
         except s.ErroMTR:
             pass
+    if d and (escopo := conferencia_comercial.escopo(d)) is not None:
+        documento_exibido['consulta'] = conferencia_comercial.estado(d, escopo)
     from mtr.preenchimento import projecao
     return {'preenchimento':projecao(r),'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
