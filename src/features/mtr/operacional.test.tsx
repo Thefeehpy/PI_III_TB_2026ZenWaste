@@ -142,6 +142,7 @@ describe("Tela operacional com cliente simulado", () => {
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
     fireEvent.click(screen.getByRole("button", { name: "Novo MTR de homologação" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     await screen.findByText(/cadastro da empresa autenticada/);
   }
   it("salva a edição visível antes de validar e avança automaticamente", async () => {
@@ -153,8 +154,8 @@ describe("Tela operacional com cliente simulado", () => {
     expect(await screen.findByText("Revisão do MTR")).toBeInTheDocument();
     expect(salvar).toHaveBeenCalledWith(expect.objectContaining({ versao: 1 }), expect.objectContaining({ marQuantidade: "3.000" }), raw.contexto, expect.any(String));
     expect(salvar.mock.invocationCallOrder[0]).toBeLessThan(validar.mock.invocationCallOrder[0]);
-    expect(screen.getByRole("button", { name: "3. Revisar e autorizar" })).toHaveAttribute("aria-current", "step");
-    expect(screen.getByRole("button", { name: "3. Revisar e autorizar" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "3 Revisar informações" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("button", { name: "3 Revisar informações" })).toHaveFocus();
     expect(screen.queryByLabelText(/Senha/)).not.toBeInTheDocument();
   });
   it("mantém os dados e as pendências na segunda etapa quando inválidos", async () => {
@@ -162,7 +163,7 @@ describe("Tela operacional com cliente simulado", () => {
     await abrirDados();
     fireEvent.click(screen.getByRole("button", { name: "Validar e continuar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Informe uma quantidade válida.");
-    expect(screen.getByRole("button", { name: "2. Conferir dados" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("button", { name: "2 Dados ambientais" })).toHaveAttribute("aria-current", "step");
     expect(screen.queryByText("Revisão do MTR")).not.toBeInTheDocument();
   });
   it("não avança nem valida uma versão antiga quando o salvamento fica incerto", async () => {
@@ -190,11 +191,11 @@ describe("Tela operacional com cliente simulado", () => {
     expect(await screen.findByText(/RE\/matrícula 00111445/)).toBeInTheDocument();
     for (const check of screen.getAllByRole("checkbox")) fireEvent.click(check);
     fireEvent.click(screen.getByRole("button", { name: "Aprovar revisão e continuar" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "4. Emissão e documento" })).toHaveAttribute("aria-current", "step"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "4 Emitir e acessar" })).toHaveAttribute("aria-current", "step"));
     expect(declarar).toHaveBeenCalledExactlyOnceWith("Gerente de teste", "00111445");
     expect(sessao).not.toHaveBeenCalled();
     expect(revisar).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }), expect.any(String), "DECLARACAO-TESTE");
-    fireEvent.click(screen.getByRole("button", { name: "3. Revisar e autorizar" }));
+    fireEvent.click(screen.getByRole("button", { name: "3 Revisar informações" }));
     expect(screen.getByText(/Revisão aprovada por Gerente de teste/)).toHaveTextContent("00111445");
   });
   it("permanece nos dados quando a validação falha por rede", async () => {
@@ -202,7 +203,7 @@ describe("Tela operacional com cliente simulado", () => {
     await abrirDados();
     fireEvent.click(screen.getByRole("button", { name: "Validar e continuar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Falha na consulta de validação");
-    expect(screen.getByRole("button", { name: "2. Conferir dados" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("button", { name: "2 Dados ambientais" })).toHaveAttribute("aria-current", "step");
   });
   it("explica o fluxo principal e mantém as ferramentas de teste recolhidas", async () => {
     leituras(); render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
@@ -219,6 +220,7 @@ describe("Tela operacional com cliente simulado", () => {
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
     fireEvent.click(screen.getByRole("button", { name: "Novo MTR de homologação" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     expect(await screen.findByText(/cadastro da empresa autenticada/)).toBeInTheDocument();
     expect(criar).toHaveBeenCalledOnce(); expect(screen.getByText(/mesma empresa\/unidade/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Senha SIGOR")).not.toBeInTheDocument();

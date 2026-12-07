@@ -49,3 +49,30 @@ Sem achados visuais P0, P1 ou P2 abertos nas capturas finais. Não houve erro Ja
 - Aprovação da cotação continua atribuída à vendedora e recebimento à compradora; a tela distingue acompanhamento físico de auditoria.
 
 Resultado desta fase histórica: aprovado para a interface demonstrativa. A integração posterior com os endpoints reais foi validada separadamente, conforme a seção “Integração operacional” no início deste documento.
+
+
+## MTR-CONEXAO-UX-02 - 07/12/2026
+
+### Referencias e comparacao
+
+Mockups aprovados: exec-db2a98e5-a18c-4650-b7b5-7e092545ae5b.png (operacao), exec-0f54a979-2ffe-45b1-817d-21df986e9ce4.png (conexao) e exec-1de71efe-0fee-4e65-b316-18bbcbd74475.png (dados ambientais), em C:/Users/Ryan/.codex/generated_images/01a246c1-d063-7691-98a4-0ede96c99d43/. Fontes: 1487x1058 pixels. Chrome desktop: viewport 1487x1058, deviceScaleFactor 1. Capturas fullPage preservam a altura real; sem esticar ou normalizar a tipografia. Referencia e implementacao abertas juntas para comparacao, com foco adicional nos formularios, avisos e botoes. Tablet 768x844; celular 390x844.
+
+Evidencias locais: C:/Users/Ryan/Documents/ZenWaste-codex-ryan-win02/mtr-operacao-claro.png, mtr-operacao-escuro.png, mtr-conexao-escuro.png e mtr-dados-mobile.png. Script mtr-ux-browser-qa.cjs no mesmo diretorio. API interceptada, dados ficticios, sem operacao governamental. Animacoes reduzidas na QA para estabilidade de captura; a primeira selecao da fila usa force apos instabilidade de layout do Chrome. Controles novos foram exercitados normalmente.
+
+### Superficies obrigatorias
+
+- Fontes e tipografia: Manrope/Sora existentes, titulos 24/30px e corpo 14px; sem fontes ou dependencias visuais novas.
+- Espacamento e hierarquia: cabecalho compacto, quatro etapas, conteudo em duas colunas e empilhamento no celular. Removida repeticao do aviso HML; acompanhamento tecnico recolhido no rodape. Uma acao principal em cada etapa, salvar em variante secundaria.
+- Cores: tokens originais claros/escuros, verde primario e aviso amarelo sem alterar a paleta. O tom do cabecalho usa bg-primary/10 em vez do gradiente do mock para preservar o tema real do sistema.
+- Imagens: logo real do projeto, sem redesenho; icones Lucide existentes. Nenhum raster novo necessario.
+- Conteudo: sem aba Dados da empresa ou novo item Configuracoes. Entrada da conexao no proprio MTR. Dados comerciais somente leitura; identificadores ambientais mascarados. Sem fabricar conexao, perfil habilitado ou autorizacao. Identificacao pessoal adicional e deliberada, pois o contrato existente exige operador individual.
+
+### Interacoes, limites e diferencas aceitas
+
+Chrome conferiu consulta da operacao, ida/volta da conexao sem perder o manifesto, identificacao pessoal, senha limpa apos falha/sucesso, revogacao confirmada pelo backend, dois temas e ausencia de overflow horizontal em 768/390px. Confirmacoes de revisao, idempotencia e gates de emissao existentes preservados. Referencias ficticias de catalogo nao sao apresentadas como aprovacao ambiental. Campos de codigo/procedencia ficam em expansao enquanto nao houver catalogo verificado disponivel no contrato desta branch.
+
+Diferencas intencionais: a operacao e escolhida na fila existente antes da conferencia; estado da conexao nao e inventado no cabecalho; sem cadastro de dados empresariais ou link para portal com URL nao validada. Identidade comercial nao e usada para afirmar papel ambiental. Logo, sidebar e botoes usam os componentes reais do projeto. A ativacao da rede HML e configuracao do cofre permanecem externas; a QA visual nao comprova autenticacao real nem homologacao concluida.
+
+Checklist: layout, campos, contraste dos tokens, ordem de leitura, labels, foco da jornada, estados de erro/loading, responsividade e navegacao conferidos. Sem achados P0/P1/P2 abertos nesta adaptacao. P3: variacoes de densidade e tom em relacao ao mock sao as adaptacoes acima.
+
+final result: passed

@@ -17,12 +17,12 @@ Object.assign(nomes, { uniCodigo: "Unidade de medida (MOCK)", traCodigo: "Tratam
 
 export default function PaginaMTR() {
   const { user, sessionVersion } = useAuth();
-  return <EntradaMTR key={`${user?.id}:${sessionVersion}`} empresaId={user?.id || ""} />;
+  return <EntradaMTR key={`${user?.id}:${sessionVersion}`} empresaId={user?.id || ""} empresaNome={user?.razaoSocial || "Empresa atual"} />;
 }
 
-function EntradaMTR({ empresaId }: { empresaId: string }) {
+function EntradaMTR({ empresaId, empresaNome }: { empresaId: string; empresaNome: string }) {
   const [legado, setLegado] = useState(false);
-  return legado ? <><div className="px-4 pt-4"><Button variant="outline" onClick={() => setLegado(false)}>Voltar aos manifestos de homologação</Button></div><JornadaMTR /></> : <PainelMTROperacional empresaId={empresaId} abrirLegado={() => setLegado(true)} />;
+  return legado ? <><div className="px-4 pt-4"><Button variant="outline" onClick={() => setLegado(false)}>Voltar aos manifestos de homologação</Button></div><JornadaMTR /></> : <PainelMTROperacional empresaId={empresaId} empresaNome={empresaNome} abrirLegado={() => setLegado(true)} />;
 }
 
 export function JornadaMTR() {

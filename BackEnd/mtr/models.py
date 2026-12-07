@@ -8,6 +8,23 @@ import uuid
 from mtr.validacoes import validar_codigo_ibama
 
 
+class ConexaoSIGOR(models.Model):
+    """Credencial cifrada; autenticação não concede autoridade ambiental."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT)
+    operador = models.ForeignKey("mtr.OperadorMTR", on_delete=models.PROTECT)
+    unidade = models.PositiveIntegerField()
+    segredo_cifrado = models.TextField(blank=True, default="")
+    verificada_em = models.DateTimeField()
+    revogada_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["empresa", "operador", "unidade"], name="mtr_conexao_escopo_unico")]
+
+    def __str__(self):
+        return "Conexão SIGOR privada"
+
+
 class VersaoCatalogoIBAMA(models.Model):
     id_versao_catalogo_ibama = models.BigAutoField(primary_key=True)
     fonte = models.CharField(max_length=80)

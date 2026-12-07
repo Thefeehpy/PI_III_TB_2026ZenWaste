@@ -1,8 +1,11 @@
 from django.urls import path
 from mtr.sigor import http as v
 from mtr.sigor.http_leituras import PDFEnsaioIndependente
+from mtr.sigor.conexao import ConexaoSIGORView, RevogarConexaoSIGORView
 
 urlpatterns=[
+    path('conexao/', ConexaoSIGORView.as_view()),
+    path('conexao/<uuid:id>/revogar/', RevogarConexaoSIGORView.as_view()),
     path('rascunhos/<uuid:id>/diagnostico/',v.DiagnosticoCenarioSIGOR.as_view()),
     path('contratos/',v.ContratosSIGOR.as_view()),
     path('vinculos/',v.VinculosSIGOR.as_view()),

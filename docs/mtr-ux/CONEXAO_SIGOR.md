@@ -1,0 +1,30 @@
+# Conexão SIGOR pela interface
+
+Acesso em **MTR Inteligente → Conexão SIGOR**, sem abas de dados empresariais. A empresa é obtida da sessão autenticada. Para conectar, o responsável identifica sua conta pessoal do ZenWaste e informa CPF, senha SIGOR e unidade. Uma declaração de nome/matrícula não serve para essa conexão.
+
+## Contrato
+
+- `GET /api/mtr/sigor/conexao/`: disponibilidade da funcionalidade. Com `X-MTR-Actor-Token`, lista somente conexões do operador individual nessa empresa.
+- `POST /api/mtr/sigor/conexao/`: recebe `cpf` (11 dígitos), `senha` (preservada literalmente) e `unidade` (inteiro positivo). Exige sessão empresarial, operador individual ativo e HTTPS fora do desenvolvimento. Retorna identificador, unidade, estado e data da última autenticação, nunca senha, CPF ou token SIGOR.
+- `POST /api/mtr/sigor/conexao/{id}/revogar/`: remove a credencial cifrada da conexão do próprio operador. Repetição é segura.
+
+Autenticação usa apenas o cliente HML existente e sua rota fixa de token. Não há URL informada pelo usuário, proxy, redirecionamento, retry automático, fallback de método, consulta de catálogo ou emissão nessa ação. O token SIGOR é descartado ao finalizar a verificação. A data significa **último acesso verificado**, não sessão permanente nem comprovação de perfil ambiental.
+
+## Configuração externa
+
+A migration `mtr/0010_conexaosigor` cria o armazenamento privado. Nesta entrega ela é aplicada apenas em bancos descartáveis. Aplicação em ambiente hospedado/compartilhado exige o procedimento autorizado desse ambiente.
+
+- `MTR_SIGOR_CONEXAO_CHAVE`: chave Fernet gerada e guardada fora do repositório e do banco, no gerenciador de segredos do servidor. Nunca usar `SECRET_KEY` como substituta. Preservar a chave em recuperação; sua perda torna as credenciais antigas ilegíveis. Rotação exige recifrar as conexões antes de remover a chave anterior.
+- `MTR_SIGOR_CONEXAO_HML_HABILITADA=true`: disponibiliza a funcionalidade quando a chave é válida.
+- `MTR_SIGOR_CONEXAO_REDE_AUTORIZADA=true`: autoriza exclusivamente a autenticação HML por este fluxo. Mantida desligada nesta implementação/testes. Habilitar somente após autorização do responsável pelo ambiente.
+- Instalar as dependências do backend, incluindo `cryptography`. Servir por HTTPS, manter DEBUG desligado em hospedagem e configurar o proxy seguro conforme a infraestrutura real, sem confiar em headers arbitrários.
+
+Sem configuração válida, a tela indica a pendência e bloqueia o envio. Nos testes, `MTR_SIGOR_CONEXAO_TRANSPORTE` aceita somente um transporte explicitamente falso (`rede_real=False`).
+
+## Limites e garantias
+
+As credenciais são cifradas com autenticação e vinculadas, dentro do conteúdo cifrado, à empresa, ao operador e à unidade. O banco mantém uma conexão por esse escopo. Não retornar nem registrar os valores sensíveis; manter logs de corpo de requisição desligados também no proxy/APM. Respostas usam `Cache-Control: no-store`. O frontend conserva apenas o token de operador já existente em memória e limpa a senha SIGOR ao concluir ou trocar o responsável.
+
+Autenticar **não** cria `VinculoAmbientalSIGOR`, não promove evidências, não modifica permissões do operador e não concede emissão, PDF, leitura ou recebimento. A conexão não substitui o mapeamento privado de conta utilizado pelos executores atuais. Seu reaproveitamento automático por esses executores é uma integração separada: deve conferir empresa, unidade, operador e escopo de cada operação, preservando os gates existentes. Nenhum executor foi alterado para consumir novas credenciais implicitamente.
+
+A conferência comercial da nova tela é somente leitura. Os dados atuais de pedido/frete exibidos ali não substituem o snapshot ambiental. O formulário e a revisão continuam usando os serviços e confirmações existentes. Catálogos fictícios são oferecidos apenas no contexto de dados simulados; não são apresentados como classificação ambiental verificada.
