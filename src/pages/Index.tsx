@@ -176,7 +176,7 @@ export default function Index() {
         <div className="landing-glow-orb landing-glow-orb-alt absolute right-0 top-16 h-96 w-96 rounded-full bg-cyan-200/20" />
         <div className="landing-glow-orb absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-white/[0.08]" />
 
-        <header className="relative z-20 container flex items-center justify-between gap-4 py-6">
+        <header className="relative z-20 container flex flex-wrap items-center justify-between gap-4 py-6 sm:flex-nowrap">
           <Link to="/" className="flex items-center">
             <img src={logo} alt="ZenWaste" className="h-auto w-36 sm:w-40" />
           </Link>
@@ -189,6 +189,14 @@ export default function Index() {
                 </a>
               ))}
             </nav>
+
+            <Button
+              asChild
+              variant="outline"
+              className="h-11 rounded-full border-white/20 bg-white/[0.06] px-5 text-white hover:bg-white/10 hover:text-white"
+            >
+              <Link to="/marketplace">Marketplace</Link>
+            </Button>
 
             <Button
               asChild
