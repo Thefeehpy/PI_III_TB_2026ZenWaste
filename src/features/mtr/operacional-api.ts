@@ -5,6 +5,26 @@ import { consultarPainelMTR, lerExclusaoMTR, type ItemPainelMTR } from "./painel
 export interface ContextoOperacional {
   dados_simulados: boolean; descricoes: Record<string, string>; fonte_catalogo: string;
   evidencia_participantes: string; evidencia_classificacao: string; licencas_ficticias_homologacao: boolean;
+  vinculos_reutilizados?: Record<string,string>; capturas_catalogos?: Record<string,string>;
+  justificativa_quantidade?: string;
+}
+export interface VinculoAmbiental {
+  id: string; papel: string; cpf_cnpj: string; unidade: number; simulado: boolean;
+}
+export interface PreenchimentoComercial {
+  campos_comerciais: { campo: string; valor: string | number | null; fonte: string | null; identificador_origem: string | null }[];
+  dados_sugeridos: DadosAmbientais; vinculos_selecionados: Record<string,string>;
+  vinculos_disponiveis: VinculoAmbiental[]; pendencias: Record<string,string>;
+  campos_protegidos: string[]; quantidade_origem: string; quantidade_expedida_confirmada: false;
+  divergencia_quantidade: boolean;
+  situacao_quantidade?: string;
+  habilitacao_ambiental_inferida: false;
+}
+export interface CatalogoLocal {
+  itens: {codigo: string | number; descricao: string}[]; capturas: Record<string,string>;
+  paginacao: {pagina:number; total:number; total_paginas:number};
+  fonte: {origem:string; criada_em:string; resumo:string} | null;
+  pendencia:string; classificacao_aprovada:false;
 }
 export interface DespachoOperacional {
   id: string; referencia: string; estado: string; simulado: boolean; tentativas: number;
@@ -28,6 +48,7 @@ export function lerPreparacaoControlada(raw: unknown): PreparacaoControlada {
   return v as unknown as PreparacaoControlada;
 }
 export interface ManifestoOperacional {
+  preenchimento?: PreenchimentoComercial | null;
   id: string; tipo: "HOMOLOGACAO_INDEPENDENTE" | "HOMOLOGACAO_PEDIDO"; ambiente: "HOMOLOGACAO"; frete_id: string | null;
   empresa: { id: number; cnpj: string; razao_social: string }; versao: number; estado: string;
   dados: DadosAmbientais; contexto: ContextoOperacional; criado_em: string;
@@ -49,6 +70,15 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
   const c = objeto(v.contexto); if (typeof c.dados_simulados !== "boolean" || typeof c.licencas_ficticias_homologacao !== "boolean") throw contrato();
   for (const k of ["fonte_catalogo", "evidencia_participantes", "evidencia_classificacao"]) texto(c[k]);
   Object.values(objeto(c.descricoes)).forEach(texto);
+  for(const nome of ["vinculos_reutilizados","capturas_catalogos"]) if(c[nome]!==undefined)Object.values(objeto(c[nome])).forEach(texto);
+  if(v.preenchimento!==undefined && v.preenchimento!==null) {
+    const p=objeto(v.preenchimento);
+    if(v.tipo!=="HOMOLOGACAO_PEDIDO" || p.habilitacao_ambiental_inferida!==false || p.quantidade_expedida_confirmada!==false || !Array.isArray(p.campos_comerciais) || !Array.isArray(p.vinculos_disponiveis) || !Array.isArray(p.campos_protegidos))throw contrato();
+    p.campos_comerciais.forEach(x=>{const item=objeto(x);texto(item.campo);if(item.fonte!==null)texto(item.fonte);if(item.identificador_origem!==null)texto(item.identificador_origem);if(item.valor!==null && typeof item.valor!=="string" && typeof item.valor!=="number")throw contrato();});
+    p.vinculos_disponiveis.forEach(x=>{const v=objeto(x);texto(v.id);texto(v.cpf_cnpj);if(!["GERADOR","TRANSPORTADOR","DESTINADOR"].includes(String(v.papel)) || !Number.isSafeInteger(v.unidade) || Number(v.unidade)<1 || typeof v.simulado!=="boolean")throw contrato();});
+    Object.values(objeto(p.dados_sugeridos)).forEach(x=>{if(x!==null && typeof x!=="string" && typeof x!=="number")throw contrato();});
+    Object.values(objeto(p.vinculos_selecionados)).forEach(texto);Object.values(objeto(p.pendencias)).forEach(texto);p.campos_protegidos.forEach(texto);texto(p.quantidade_origem);if(typeof p.divergencia_quantidade!=="boolean")throw contrato();
+  }
   if (v.revisao !== null) { const r = objeto(v.revisao); texto(r.id); texto(r.resumo); texto(r.responsavel); }
   if (v.despacho !== null) {
     const d = objeto(v.despacho); texto(d.id); texto(d.referencia); texto(d.estado); objeto(d.resultado);
@@ -65,7 +95,7 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
   if(v.emissao_real_habilitada!==Boolean(v.despacho && objeto(v.despacho).emissao_real_habilitada))throw contrato();
   if (!Array.isArray(v.eventos)) throw contrato();
   const doc = objeto(v.documento); if (typeof doc.disponivel !== "boolean" || (doc.disponivel && (!v.despacho || !objeto(v.despacho).emissao_oficial || objeto(v.despacho).simulado))) throw contrato(); texto(doc.motivo);
-  if (doc.consulta !== undefined && (!v.despacho || !objeto(v.despacho).homologacao_ensaio
+  if (doc.consulta !== undefined && (!v.despacho || !(v.frete_id || objeto(v.despacho).homologacao_ensaio)
     || !objeto(v.despacho).emissao_oficial || typeof doc.consulta !== "string" || !["PENDENTE", "CONFERIDA", "INCONCLUSIVA"].includes(doc.consulta))) throw contrato();
   return v as unknown as ManifestoOperacional;
 }
@@ -74,6 +104,16 @@ function enviar(path: string, method: "POST" | "PATCH", body: unknown, key: stri
   return requisitar<unknown>(base + path, { method, headers: { "Idempotency-Key": key, ...(token ? { "X-MTR-Actor-Token": token } : {}) }, body: JSON.stringify(body) });
 }
 export const operacionalMTR = {
+  async catalogoLocal(id:string, operacao:string, busca:string, pagina:number, residuo:string, estado:string, signal?:AbortSignal):Promise<CatalogoLocal> {
+    const query=new URLSearchParams({operacao,busca,pagina:String(pagina),residuo,estado});
+    const v=objeto(await requisitar<unknown>(base+`/rascunhos/${encodeURIComponent(id)}/catalogos/?${query}`,{signal}));
+    if(!Array.isArray(v.itens) || v.classificacao_aprovada!==false)throw contrato();
+    v.itens.forEach(x=>{const i=objeto(x);if(typeof i.codigo!=="string" && !Number.isSafeInteger(i.codigo))throw contrato();texto(i.descricao);});
+    Object.values(objeto(v.capturas)).forEach(texto);texto(v.pendencia);
+    const p=objeto(v.paginacao);for(const k of ["pagina","total","total_paginas"])if(!Number.isSafeInteger(p[k]) || Number(p[k])<(k==="total"?0:1))throw contrato();
+    if(v.fonte!==null){const f=objeto(v.fonte);texto(f.origem);texto(f.criada_em);texto(f.resumo);}
+    return v as unknown as CatalogoLocal;
+  },
   painel: consultarPainelMTR,
   excluir(r: Pick<ItemPainelMTR, "rascunho_id" | "versao">, key: string) {
     if (!r.rascunho_id || !Number.isSafeInteger(r.versao) || r.versao < 1) throw contrato();
@@ -97,8 +137,15 @@ export const operacionalMTR = {
     const p = objeto(v.pendencias); Object.values(p).forEach(texto);
     return { valido: v.valido_para_preparacao, pendencias: p as Record<string, string> };
   },
-  revisar(r: ManifestoOperacional, key: string, token: string) { return enviar(`/rascunhos/${r.id}/revisoes/`, "POST", { versao: r.versao, confirmacoes: Object.fromEntries(["participantes", "quantidade", "classificacao", "tratamento_destinador", "sem_condicionais", "ciencia_homologacao"].map(x => [x, true])) }, key, token).then(lerManifestoOperacional); },
+  revisar(r: ManifestoOperacional, key: string, token: string, confirmarDivergencia = false) {
+    const confirmacoes:Record<string,boolean>=Object.fromEntries(["participantes", "quantidade", "classificacao", "tratamento_destinador", "sem_condicionais", "ciencia_homologacao"].map(x => [x, true]));
+    if(r.preenchimento?.divergencia_quantidade)confirmacoes.divergencia_quantidade=confirmarDivergencia;
+    return enviar(`/rascunhos/${r.id}/revisoes/`, "POST", {versao:r.versao,confirmacoes},key,token).then(lerManifestoOperacional);
+  },
   preparar(r: ManifestoOperacional, modo: "SIMULACAO" | "HOMOLOGACAO", key: string, token: string) { return enviar(`/rascunhos/${r.id}/intencoes/`, "POST", { versao: r.versao, modo, confirmar_preparacao: true }, key, token).then(lerManifestoOperacional); },
+  reabrirQuantidade(r: ManifestoOperacional, key: string, token: string) {
+    return enviar(`/rascunhos/${r.id}/regularizacao-quantidade/`, "POST", { versao: r.versao }, key, token).then(lerManifestoOperacional);
+  },
   async simular(r: ManifestoOperacional, cenario: string, key: string, token: string) {
     if (!r.despacho) throw contrato();
     const ack = objeto(await enviar(`/sigor/despachos/${r.despacho.id}/executar-simulacao/`, "POST", { cenario }, key, token));
@@ -116,6 +163,14 @@ export const operacionalMTR = {
     const ack=objeto(await enviar(`/sigor/despachos/${r.despacho.id}/emitir/`,"POST",{},key,token));
     if(ack.id!==r.despacho.id || ack.aceito!==true || ack.emissao_real_habilitada!==false)throw contrato();
     try{return await this.obter(r.id);}catch{throw contrato();}
+  },
+  async conferirConsultaComercial(r: ManifestoOperacional, token: string) {
+    if (!r.frete_id || !r.despacho?.emissao_oficial || !r.documento.consulta) throw contrato();
+    const resultado = objeto(await requisitar<unknown>(base + `/sigor/despachos/${r.despacho.id}/conferencias-comerciais/`, {
+      method: "POST", headers: { "X-MTR-Actor-Token": token }, body: JSON.stringify({ confirmar: true }),
+    }));
+    if (resultado.estado !== "CONFERIDA" && resultado.estado !== "INCONCLUSIVA") throw contrato();
+    return this.obter(r.id);
   },
   recibo: servicoMTR.recibo,
   sessao: servicoMTR.sessao,

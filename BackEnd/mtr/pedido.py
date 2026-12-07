@@ -9,7 +9,7 @@ def criar_rascunho_pago(pedido, frete):
         "empresa":frete.empresa_vendedora, "ambiente":"HOMOLOGACAO",
         "dados":{"gerador_cnpj":frete.empresa_vendedora.cnpj,
                  "transportador_cnpj":frete.transportadora.cnpj,
-                 "destinador_cnpj":""},
+                 "destinador_cnpj":"", "marQuantidade":str(frete.quantidade)},
         "contexto":{"dados_simulados":True, "descricoes":{}, "fonte_catalogo":"",
             "evidencia_participantes":"", "evidencia_classificacao":"", "licencas_ficticias_homologacao":False},
     })

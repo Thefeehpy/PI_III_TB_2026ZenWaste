@@ -117,6 +117,21 @@ class ReconciliacaoSIGOR(VisaoMTR):
         return Response(d.reconciliar(self.empresa,id,op))
 
 
+class EntradaConferenciaComercial(ContratoMTR):
+    confirmar = serializers.BooleanField()
+
+
+class ConferenciaComercialSIGOR(VisaoMTR):
+    def post(self, request, id):
+        from mtr.sigor.conferencia_comercial import executar
+
+        op = self.operador('pode_autorizar')
+        self.entrada(EntradaConferenciaComercial)
+        if request.data.get('confirmar') is not True:
+            raise ErroMTR('CONFIRMACAO_NECESSARIA', 'Confirme a leitura do manifesto comercial HML.', 422)
+        return Response(executar(self.empresa, id, op))
+
+
 def _emissao_restrita(empresa,id):
     from mtr.models import DespachoSIGOR
     from mtr.sigor.habilitacao_api10 import HABILITADA

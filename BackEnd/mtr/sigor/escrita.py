@@ -93,9 +93,11 @@ def despachar_autorizado(empresa,id,op,chave,*,transporte=None):
         if atual.simulado or atual.rascunho.ambiente != 'HOMOLOGACAO':
             raise ErroMTR('CENARIO_API10_INVALIDO','Somente uma intenção de homologação revisada é elegível.',422)
         if atual.rascunho.frete_id:
+            from mtr.preenchimento import exigir_quantidade_regularizada
             f = atual.rascunho.frete
             if not f.pedido_id or f.pedido.situacao != 'paid' or f.contratacao_pedido.situacao != 'contratado':
                 raise ErroMTR('PAGAMENTO_NECESSARIO','O pedido precisa estar pago e o frete contratado.',422)
+            exigir_quantidade_regularizada(atual.rascunho)
         d.conferir(atual,empresa); atual=d.obter(empresa,id,True)
         if atual.tentativas or atual.estado!='PREPARADA': raise ErroMTR('TENTATIVA_EXISTENTE','Não repetir envio; consulte ou reconcilie a intenção original.')
         from mtr.operacional import exigir_ausencia_resultado_pendente

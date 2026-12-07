@@ -84,6 +84,17 @@ class CatalogosMTR(VisaoMTR):
         return Response(data)
 
 
+class CatalogosLocaisMTR(VisaoMTR):
+    def get(self,request,id):
+        from mtr.catalogos_locais import consultar
+        r=s.rascunho_da_empresa(self.empresa,id)
+        try:pagina=int(request.query_params.get('pagina','1'))
+        except ValueError:raise s.ErroMTR('PAGINA_INVALIDA','Informe uma pagina valida.',400) from None
+        return Response(consultar(r,request.query_params.get('operacao',''),
+            busca=request.query_params.get('busca',''),pagina=pagina,
+            residuo=request.query_params.get('residuo',''),estado=request.query_params.get('estado','')))
+
+
 class ResponsavelMTR(VisaoMTR):
     throttle_classes=[LimiteSessaoOperador]
     def post(self,request):
@@ -136,7 +147,7 @@ class PainelMTR(VisaoMTR):
 class ExclusaoRascunhoMTR(VisaoMTR):
     def post(self, request, id):
         from mtr.painel import excluir
-        dados = self.entrada(contratos.ExclusaoRascunhoMTR)
+        dados = self.entrada(contratos.VersaoRascunhoMTR)
         return self.comando(f'excluir-rascunho:{id}', dados, lambda: excluir(self.empresa, id, dados))
 
 
@@ -176,6 +187,15 @@ class PreparacaoMTR(VisaoMTR):
             return self.comando(f'operacional-preparar:{id}',data,lambda:preparar(self.empresa,id,data,op),op,conferir=conferir)
         op=self.operador('pode_autorizar'); data=self.entrada(contratos.PreparacaoMTR)
         return self.comando(f'preparar:{id}',data,lambda:s.preparar(self.empresa,id,data,op),op)
+
+
+class RegularizacaoQuantidadeMTR(VisaoMTR):
+    def post(self, request, id):
+        from mtr.operacional import reabrir_quantidade
+
+        op = self.operador('pode_revisar')
+        dados = self.entrada(contratos.VersaoRascunhoMTR)
+        return self.comando(f'reabrir-quantidade:{id}', dados, lambda: reabrir_quantidade(self.empresa, id, dados, op), op)
 
 
 class IntencaoMTR(VisaoMTR):

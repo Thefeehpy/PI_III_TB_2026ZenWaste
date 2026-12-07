@@ -57,24 +57,35 @@ def fingerprint_operacao(r):
 
 
 def procedencia(r):
-    if r.frete_id:return s.fonte_comercial(r.empresa,r.frete)
+    if r.frete_id:
+        revisao=RevisaoAmbientalSIGOR.objects.filter(rascunho=r, snapshot__versao_rascunho=r.versao).order_by('-criada_em').first()
+        return revisao.snapshot['procedencia'] if revisao else s.fonte_comercial(r.empresa,r.frete)
     return {'origem':'EMPRESA_AUTENTICADA_E_DECLARACAO_OPERADOR','empresa_id':r.empresa_id,
             'quantidade':'INFORMADA_PELO_OPERADOR','frete_inferido':False,'validacao_governamental':False}
 
 
 def _contexto(c):
     import re
-    if not isinstance(c,dict) or set(c)!={'dados_simulados','descricoes','fonte_catalogo','evidencia_participantes','evidencia_classificacao','licencas_ficticias_homologacao'}:
+    obrigatorios={'dados_simulados','descricoes','fonte_catalogo','evidencia_participantes','evidencia_classificacao','licencas_ficticias_homologacao'}
+    if not isinstance(c,dict) or not obrigatorios <= set(c) or set(c)-obrigatorios-{'vinculos_reutilizados','capturas_catalogos','justificativa_quantidade'}:
         raise s.ErroMTR('CONTEXTO_INVALIDO','Informe procedência, descrições e evidências do cenário.',400)
     if type(c['dados_simulados']) is not bool or type(c['licencas_ficticias_homologacao']) is not bool:
         raise s.ErroMTR('CONTEXTO_INVALIDO','Informe a natureza simulada e das licenças.',400)
-    if not isinstance(c['descricoes'],dict) or set(c['descricoes'])-set(TIPOS.values()) or any(not isinstance(v,str) or len(v)>200 or any(ord(x)<32 for x in v) for v in c['descricoes'].values()):
+    if not isinstance(c['descricoes'],dict) or set(c['descricoes'])-(set(TIPOS.values())|{'resCodigoIbama'}) or any(not isinstance(v,str) or len(v)>2000 or any(ord(x)<32 for x in v) for v in c['descricoes'].values()):
         raise s.ErroMTR('CONTEXTO_INVALIDO','Descrições de código inválidas.',400)
     if not isinstance(c['fonte_catalogo'],str) or len(c['fonte_catalogo'])>300 or any(ord(x)<32 for x in c['fonte_catalogo']):
         raise s.ErroMTR('CONTEXTO_INVALIDO','Fonte de classificação inválida.',400)
     for campo in ['evidencia_participantes','evidencia_classificacao']:
         if not isinstance(c[campo],str) or c[campo] and not re.fullmatch('[0-9a-f]{64}',c[campo]):
             raise s.ErroMTR('EVIDENCIA_INVALIDA','Evidência deve ser SHA-256 ou ficar pendente.',400)
+    for nome,permitidos in [('vinculos_reutilizados',a.PAPEIS),('capturas_catalogos',a.CAMPOS)]:
+        refs=c.get(nome,{})
+        if not isinstance(refs,dict) or set(refs)-set(permitidos):
+            raise s.ErroMTR('REFERENCIAS_INVALIDAS','Confira as referencias ambientais selecionadas.',400)
+        for id in refs.values():a.uuid_valido(id)
+    justificativa=c.get('justificativa_quantidade','')
+    if not isinstance(justificativa,str) or len(justificativa)>1000 or any(ord(x)<32 for x in justificativa):
+        raise s.ErroMTR('JUSTIFICATIVA_INVALIDA','Informe justificativa textual com ate 1000 caracteres.',400)
     return c
 
 
@@ -86,12 +97,26 @@ def salvar(empresa,id,entrada):
     s.checar_campos(entrada['dados'],CAMPOS)
     if any(v is not None and not isinstance(v,str) for v in entrada['dados'].values()):
         raise s.ErroMTR('DADOS_INVALIDOS','Informe valores ambientais textuais, sem objetos ou credenciais.',400)
-    r.dados={**r.dados,**entrada['dados']};r.contexto=_contexto(entrada['contexto']);r.versao+=1;r.save()
+    from mtr.preenchimento import completar
+    from mtr.catalogos_locais import resolver
+    dados,contexto=completar(r,{**r.dados,**entrada['dados']},_contexto(entrada['contexto']))
+    r.dados,r.contexto=resolver(r,dados,contexto)
+    r.versao+=1;r.save()
     s.evento(r,'homologacao_atualizada',versao=r.versao,origem='DECLARACAO_OPERADOR')
     return detalhe(r),200
 
 
 def _catalogo(r):
+    if r.contexto.get('capturas_catalogos'):
+        try:
+            from mtr.catalogos_locais import obter
+            ids=r.contexto['capturas_catalogos']
+            caps={op:obter(r.empresa,id,op) for op,id in ids.items()}
+            catalogo={tipo:caps[op].itens if op in caps else [] for tipo,op in a.TIPOS.items()}
+            catalogo['residuos']=[{**item,'perigoso':None,'origem':'captura_sigor'} for item in caps['residuos'].itens] if 'residuos' in caps else []
+            return catalogo
+        except s.ErroMTR:
+            return None
     ref=catalogos_mvp()
     residuos=[i for i in ref['residuos'] if i['codigo']==r.dados.get('resCodigoIbama') and i['origem']==r.dados.get('origem_codigo')]
     if len(residuos)!=1:return None
@@ -111,6 +136,8 @@ def validar(r):
     for campo in TIPOS.values():
         if not r.contexto.get('descricoes',{}).get(campo,'').strip():erros[campo]='Informe a descrição e fonte deste código. Não inferir pelo número.'
     for campo in ['fonte_catalogo','evidencia_participantes','evidencia_classificacao']:
+        if campo=='evidencia_participantes' and set(r.contexto.get('vinculos_reutilizados',{}))==set(a.PAPEIS):
+            continue
         if not r.contexto.get(campo):erros[campo]='Registre a fonte/evidência, identificando dados fictícios quando for teste.'
     if not r.contexto.get('dados_simulados') and r.dados.get('origem_codigo')=='fixture_fase1a':
         erros['resCodigoIbama']='Código fictício não pode compor preparação com dados de homologação.'
@@ -122,6 +149,22 @@ def validar(r):
         for campo in ['evidencia_participantes','evidencia_classificacao']:
             if r.contexto.get(campo) in {'1'*64,'2'*64}:
                 erros[campo]='Hash do exemplo fictício não é evidência de habilitação/classificação.'
+    if r.frete_id:
+        from mtr.preenchimento import completar,conferir_quantidade
+        try:completar(r,r.dados,r.contexto)
+        except (s.ErroMTR,ValueError):erros['participantes']='Os documentos ambientais divergem do cadastro comercial ou o vinculo esta inativo.'
+        if not r.contexto.get('dados_simulados') and not r.contexto.get('capturas_catalogos'):
+            erros['catalogos']='Selecione codigos em capturas verificadas antes de revisar o manifesto comercial.'
+        try:conferir_quantidade(r)
+        except s.ErroMTR:erros['justificativa_quantidade']='Justifique a diferenca entre a quantidade ambiental e a remessa.'
+    if r.contexto.get('capturas_catalogos'):
+        ids=r.contexto['capturas_catalogos']
+        for op in set(a.CAMPOS)-set(ids):
+            campo=TIPOS.get(op,'resCodigoIbama' if op=='residuos' else 'claCodigo' if op=='classes-por-residuo' else 'tiaCodigo')
+            erros[campo]='Selecione o codigo e sua fonte verificada; relacoes ambientais tambem precisam estar disponiveis.'
+        if set(ids)==set(a.CAMPOS) and not erros:
+            try:a.catalogos_da_revisao(r.empresa,ids,r.dados)
+            except s.ErroMTR:erros['catalogos']='Confira a compatibilidade entre residuo/classe e estado/acondicionamento nas capturas selecionadas.'
     return {'valido_para_preparacao':not erros,'pendencias':erros,'emissao_real_habilitada':False,
             'habilitacao_governamental_automatica':False,'avisos':['Pré-preenchimento e hash de evidência não comprovam habilitação SIGOR.',
             'A compatibilidade entre classe e tratamento exige revisão ambiental, inclusive Classe II B / Aterro Classe I.',
@@ -134,10 +177,20 @@ def revisar(empresa,id,entrada,op):
     if r.estado!='RASCUNHO':raise s.ErroMTR('REVISAO_EXISTENTE','Retome a revisão existente sem reescrever os dados.')
     v=validar(r)
     if not v['valido_para_preparacao']:raise s.ErroMTR('PENDENCIAS_AMBIENTAIS','Corrija as pendências antes da revisão.',422,pendencias=v['pendencias'])
-    if set(entrada['confirmacoes'])!=CONFIRMACOES or any(x is not True for x in entrada['confirmacoes'].values()):
+    from mtr.preenchimento import conferir_quantidade,quantidade_divergente
+    conferir_quantidade(r,entrada['confirmacoes'])
+    esperadas=CONFIRMACOES | ({'divergencia_quantidade'} if quantidade_divergente(r) else set())
+    if set(entrada['confirmacoes'])!=esperadas or any(x is not True for x in entrada['confirmacoes'].values()):
         raise s.ErroMTR('CONFIRMACOES_NECESSARIAS','Confirme individualmente participantes, quantidade, classificação, tratamento, condicionais e homologação.',422)
     sim=r.contexto['dados_simulados'];ids={}
     for papel,prefix in [('GERADOR','gerador'),('TRANSPORTADOR','transportador'),('DESTINADOR','destinador')]:
+        reutilizado=r.contexto.get('vinculos_reutilizados',{}).get(papel)
+        if reutilizado:
+            v=a.obter_vinculo(empresa,reutilizado,papel,True)
+            if v.simulado or v.cpf_cnpj!=identificador(r.dados[prefix+'_cnpj']) or v.unidade!=inteiro(r.dados[prefix+'_unidade']):
+                raise s.ErroMTR('PARTICIPANTE_DIVERGENTE','Revise o cadastro ambiental selecionado.',422)
+            ids[papel]=str(v.pk)
+            continue
         registro,_=a.registrar_vinculo(empresa,{'papel':papel,'cpf_cnpj':r.dados[prefix+'_cnpj'],
             'unidade':inteiro(r.dados[prefix+'_unidade']),'simulado':sim,'confirmar_habilitacao':True,
             'evidencia_sha256':r.contexto['evidencia_participantes']},op,rascunho=r)
@@ -146,6 +199,11 @@ def revisar(empresa,id,entrada,op):
     # Capturas são declarações versionadas revisadas, não consultas governamentais fabricadas.
     residuo=catalogo['residuos'][0]
     for operacao,(cod,desc) in a.CAMPOS.items():
+        reutilizada=r.contexto.get('capturas_catalogos',{}).get(operacao)
+        if reutilizada:
+            from mtr.catalogos_locais import obter
+            caps[operacao]=str(obter(empresa,reutilizada,operacao).pk)
+            continue
         campo=TIPOS.get(operacao,'claCodigo' if operacao=='classes-por-residuo' else 'tiaCodigo')
         item={cod:r.dados['resCodigoIbama'] if operacao=='residuos' else inteiro(r.dados[campo]),
               desc:residuo['descricao'] if operacao=='residuos' else r.contexto['descricoes'][campo]}
@@ -172,9 +230,30 @@ def preparar(empresa,id,entrada,op):
     return detalhe(r),201
 
 
+def reabrir_quantidade(empresa, id, entrada, op):
+    from mtr.preenchimento import DIVERGENCIAS, quantidade_divergente
+
+    r = s.rascunho_da_empresa(empresa, id, True)
+    s.versao(r, entrada['versao'])
+    op = s.operador_transacional(op, empresa, 'pode_revisar')
+    erro = s.ErroMTR('REGULARIZACAO_NAO_APLICAVEL', 'Reabra apenas uma revisão comercial com divergência e sem intenção.', 409)
+    if not r.frete_id or r.ambiente != 'HOMOLOGACAO' or r.estado != 'APROVADO' or DespachoSIGOR.objects.filter(rascunho=r).exists():
+        raise erro
+    rev = RevisaoAmbientalSIGOR.objects.filter(rascunho=r, snapshot__versao_rascunho=r.versao).order_by('-criada_em').first()
+    if not rev or not (rev.snapshot.get('confirmacoes', {}).get('divergencia_quantidade')
+                       or rev.snapshot.get('comparacao_quantidade') in DIVERGENCIAS or quantidade_divergente(r)):
+        raise erro
+    r.estado = 'RASCUNHO'
+    r.versao += 1
+    r.save(update_fields=['estado', 'versao', 'atualizado_em'])
+    s.evento(r, 'revisao_reaberta_para_regularizacao', op, revisao_id=str(rev.pk), snapshot_sha256=rev.resumo)
+    return detalhe(r), 200
+
+
 def detalhe(r):
     from mtr.sigor.despacho import despacho_dto
-    rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r).order_by('-criada_em').first()
+    from mtr.sigor import conferencia_comercial
+    rev=RevisaoAmbientalSIGOR.objects.filter(rascunho=r, snapshot__versao_rascunho=r.versao).order_by('-criada_em').first()
     d=DespachoSIGOR.objects.filter(rascunho=r).first()
     dto=despacho_dto(d) if d else None
     documento = getattr(r, 'documento_homologacao', None)
@@ -185,7 +264,10 @@ def detalhe(r):
             documento_exibido = projecao(d)
         except s.ErroMTR:
             pass
-    return {'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
+    if d and (escopo := conferencia_comercial.escopo(d)) is not None:
+        documento_exibido['consulta'] = conferencia_comercial.estado(d, escopo)
+    from mtr.preenchimento import projecao
+    return {'preenchimento':projecao(r),'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
         'versao':r.versao,'estado':r.estado,'dados':r.dados,'contexto':r.contexto,'criado_em':r.criado_em.isoformat(),
         'procedencia':procedencia(r),'revisao':{'id':str(rev.pk),'resumo':rev.resumo,
