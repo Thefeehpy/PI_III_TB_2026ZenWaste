@@ -5,9 +5,13 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from django.apps import apps as aplicativos
+from django.core import signing
 from django.db import connections, connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from acesso.cadastro import CadastroPublico
@@ -157,6 +161,60 @@ class CadastroIntegrado(TestCase):
 
 
 class CadastroConcorrente(TransactionTestCase):
+    def test_migration_sobre_base_legada_preserva_sessao_multiplos_papeis_e_mtr(self):
+        executor = MigrationExecutor(connection)
+        folhas = executor.loader.graph.leaf_nodes()
+        anterior = [("empresas", "0004_padronizar_colunas_preservando_pks")]
+        try:
+            executor.migrate(anterior)
+            antigos = executor.loader.project_state(anterior).apps
+            EmpresaAntiga = antigos.get_model("empresas", "Empresa")
+            PapelAntigo = antigos.get_model("empresas", "PapelEmpresa")
+            VinculoPapelAntigo = antigos.get_model("empresas", "EmpresaPapel")
+            senha_empresa = "empresa-legada-ficticia-2026"
+            hash_anterior = make_password(senha_empresa)
+            empresa = EmpresaAntiga.objects.create(cnpj="11222333000181", razao_social="Legada FICTÍCIA",
+                email="legada-integracao@example.test", telefone_whatsapp="11999999999", senha=hash_anterior)
+            for codigo in ("vendedora", "compradora", "transportadora"):
+                papel, _ = PapelAntigo.objects.get_or_create(codigo=codigo, defaults={"descricao": codigo})
+                VinculoPapelAntigo.objects.create(empresa=empresa, papel=papel)
+            pessoa = get_user_model().objects.create_user(username="pessoa-legada-ficticia",
+                password="individual-ficticia-2026", first_name="Pessoa Fictícia")
+            operador = OperadorMTR.objects.create(empresa_id=empresa.pk, usuario=pessoa,
+                pode_revisar=True, pode_autorizar=False, verificado_homologacao=False)
+            try:
+                Conexao = aplicativos.get_model("mtr", "ConexaoSIGOR")
+            except LookupError:
+                Conexao = None
+            conexao = Conexao.objects.create(empresa_id=empresa.pk, operador=operador, unidade=99001,
+                segredo_cifrado="CIFRA-FICTICIA-NAO-CREDENCIAL", verificada_em=timezone.now()) if Conexao else None
+            token_legado = signing.dumps({"empresa_id": empresa.pk}, salt="zenwaste.empresa.auth")
+            MigrationExecutor(connection).migrate([("empresas", "0005_vinculo_usuario_empresa")])
+            atual = Empresa.objects.get(pk=empresa.pk)
+            self.assertEqual(atual.senha, hash_anterior)
+            self.assertEqual(atual.cnpj, empresa.cnpj)
+            self.assertEqual(set(atual.papeis.values_list("codigo", flat=True)), {"vendedora", "compradora", "transportadora"})
+            self.assertFalse(VinculoUsuarioEmpresa.objects.exists())
+            pessoa.refresh_from_db()
+            operador.refresh_from_db()
+            self.assertTrue(pessoa.check_password("individual-ficticia-2026"))
+            self.assertEqual((operador.pode_revisar, operador.pode_autorizar, operador.verificado_homologacao), (True, False, False))
+            cliente = APIClient()
+            cliente.credentials(HTTP_AUTHORIZATION="Bearer " + token_legado)
+            self.assertEqual(cliente.get("/api/auth/me/").status_code, 200)
+            self.assertEqual(APIClient().post("/api/auth/login/", {"email": atual.email, "password": senha_empresa}, format="json").status_code, 200)
+            if conexao:
+                conexao.refresh_from_db()
+                self.assertEqual(conexao.segredo_cifrado, "CIFRA-FICTICIA-NAO-CREDENCIAL")
+                self.assertIsNone(conexao.revogada_em)
+            MigrationExecutor(connection).migrate(anterior)
+            self.assertEqual(EmpresaAntiga.objects.get(pk=empresa.pk).senha, hash_anterior)
+            self.assertTrue(OperadorMTR.objects.filter(pk=operador.pk).exists())
+            if conexao:
+                self.assertTrue(Conexao.objects.filter(pk=conexao.pk).exists())
+        finally:
+            MigrationExecutor(connection).migrate(folhas)
+
     def test_cadastro_concorrente_nao_deixa_usuario_orfao(self):
         barreira = Barrier(2)
         def registrar():

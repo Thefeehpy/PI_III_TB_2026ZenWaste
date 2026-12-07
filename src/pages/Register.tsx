@@ -37,6 +37,7 @@ const segments = [
   "Textil",
   "Eletronico",
   "Farmaceutico",
+  "Transporte e Logística",
   "Outro",
 ];
 
@@ -175,7 +176,9 @@ export default function Register() {
                 {profile === "company" ? "Cadastro empresarial" : "Cadastro de transportadora"}
               </CardTitle>
               <CardDescription className="mt-2 text-sm">
-                Informe os dados da empresa para criar seu acesso comercial.
+                {profile === "driver"
+                  ? "Cadastre sua transportadora para acessar oportunidades, enviar cotações e acompanhar fretes."
+                  : "Informe os dados da empresa para criar seu acesso comercial."}
               </CardDescription>
             </div>
           </CardHeader>
@@ -199,7 +202,9 @@ export default function Register() {
                         setCnpjError("");
                         definirErroFormulario("");
                         setErrosCampos({});
-                        setForm((atual) => ({ ...atual, password: "", confirmPassword: "" }));
+                        setForm((atual) => ({ ...atual,
+                          segmento: accessProfile.id === "driver" && !atual.segmento ? "Transporte e Logística" : atual.segmento,
+                          password: "", confirmPassword: "" }));
                       }}
                       className="auth-profile-option rounded-2xl p-3 text-left"
                     >
@@ -371,7 +376,7 @@ export default function Register() {
                 disabled={pendente}
                 className="auth-shimmer h-12 w-full rounded-2xl bg-gradient-to-r from-emerald-500 via-primary to-cyan-500 font-semibold text-white shadow-[0_18px_44px_rgba(16,185,129,0.26)] transition-transform hover:scale-[1.01]"
               >
-                {pendente ? "Criando conta…" : "Criar conta"}
+                {pendente ? "Criando conta…" : profile === "driver" ? "Criar conta da transportadora" : "Criar conta"}
                 {pendente ? <Loader2 className="ml-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRight className="ml-2 h-4 w-4" />}
               </Button>
               </fieldset>

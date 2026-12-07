@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
-const api = "http://127.0.0.1:8011/api";
+const api = process.env.AUTH_E2E_API_URL!;
+const origensPermitidas = [new URL(process.env.AUTH_E2E_BASE_URL!).origin, new URL(api).origin];
 const senha = process.env.AUTH_E2E_PASSWORD!;
 const cnpjs = ["11222333000181", "11444777000161", "12345678000195"];
 
@@ -16,7 +17,7 @@ async function cadastrar(page: Page, papel: number, sufixo: string) {
   await page.getByLabel("Confirmar Senha", { exact: true }).fill(senha);
   // As capturas não contêm campos de senha preenchidos.
   const resposta = page.waitForResponse(r => r.url().endsWith("/auth/register/") && r.request().method() === "POST");
-  await page.getByRole("button", { name: "Criar conta", exact: true }).click();
+  await page.getByRole("button", { name: papel === 2 ? "Criar conta da transportadora" : "Criar conta", exact: true }).click();
   const cadastro = await resposta;
   expect(cadastro.status()).toBe(201);
   const user = (await cadastro.json()).user;
@@ -41,7 +42,7 @@ test("três cadastros pela interface, estoque, anúncio, cotação, pagamento sa
     p.on("pageerror", e => errors.push(e.message));
     await p.route("**/*", route => {
       const u = new URL(route.request().url());
-      return ["http://127.0.0.1:5201", "http://127.0.0.1:8011"].includes(u.origin) ? route.continue() : route.abort();
+      return origensPermitidas.includes(u.origin) ? route.continue() : route.abort();
     });
     // Única fronteira HTTP simulada: CEP externo. APIs ZenWaste são reais.
     await p.route("https://viacep.com.br/ws/01001000/json/", r => r.fulfill({ json: { logradouro: "Rua FICTÍCIA", bairro: "Centro", localidade: "São Paulo", uf: "SP" } }));
@@ -58,13 +59,18 @@ test("três cadastros pela interface, estoque, anúncio, cotação, pagamento sa
     await carrier.screenshot({ path: info.outputPath("dashboard-transportadora-mobile.png"), fullPage: true });
     expect(await carrier.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await seller.goto("/dashboard/inventory");
-    await seller.getByRole("button", { name: "Cadastrar item", exact: true }).first().click();
+    await seller.getByRole("button", { name: /^Cadastrar (item|estoque)$/ }).first().click();
     const item = seller.getByRole("dialog");
-    await item.getByLabel("Nome do resíduo").fill("Material FICTÍCIO AUTH");
-    await item.getByRole("combobox").first().click();
-    await seller.getByRole("option").first().click();
+    await item.getByLabel(/^Nome do (resíduo|material)$/).fill("Material FICTÍCIO AUTH");
+    const tipo = item.getByRole("combobox").first();
+    if (await tipo.evaluate(el => el.tagName === "SELECT")) {
+      await tipo.selectOption({ label: "Plástico Industrial" });
+    } else {
+      await tipo.click();
+      await seller.getByRole("option", { name: "Plástico Industrial", exact: true }).click();
+    }
     await item.getByLabel("Saldo inicial").fill("100");
-    await item.getByRole("button", { name: "Cadastrar item", exact: true }).click();
+    await item.getByRole("button", { name: /^Cadastrar (item|estoque)$/ }).click();
     await expect(item).toHaveCount(0);
     await seller.goto("/dashboard/create-ad");
     await seller.getByRole("combobox").click();
@@ -97,9 +103,8 @@ test("três cadastros pela interface, estoque, anúncio, cotação, pagamento sa
     const pedido = await compra.json();
     const freteId = pedido.shipping.freightId;
     await seller.goto("/dashboard/freight-audit");
-    await seller.locator("article").filter({ hasText: pedido.number }).getByRole("button", { name: "Confirmar ou recusar", exact: true }).click();
-    const dialog = seller.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Confirmar carga", exact: true }).click();
+    await seller.locator("article").filter({ hasText: pedido.number }).getByRole("button", { name: /^(Confirmar ou recusar|Revisar carga do)/ }).click();
+    await seller.getByRole("button", { name: /^(Confirmar carga|Aprovar e abrir cotação)$/ }).click();
     await carrier.reload();
     await carrier.getByRole("button", { name: `Ver detalhes do frete ${freteId}`, exact: true }).click();
     await carrier.getByLabel("Valor total do frete").fill("125,50");
@@ -119,6 +124,16 @@ test("três cadastros pela interface, estoque, anúncio, cotação, pagamento sa
     const carga = seller.locator("article").filter({ hasText: pedido.number });
     await expect(carga.getByText("Aguardando emissão do MTR", { exact: true })).toBeVisible();
     await carga.getByRole("button", { name: "Conferir MTR", exact: true }).click();
+    const jornadaMTR = seller.getByRole("navigation", { name: "Jornada do manifesto" });
+    await expect(jornadaMTR).toBeVisible();
+    await expect(jornadaMTR.locator('[aria-current="step"]')).toContainText(/Conferir dados|Conferir operação/);
+    await expect(seller.getByText("Material FICTÍCIO AUTH", { exact: true }).first()).toBeVisible();
+    if (await seller.getByRole("button", { name: "Conexão SIGOR", exact: true }).count()) {
+      const tokenVendedora = await seller.evaluate(() => localStorage.getItem("zenwaste.auth-token"));
+      const conexao = await request.get(api + "/mtr/sigor/conexao/", { headers: { Authorization: `Bearer ${tokenVendedora}` } });
+      expect(conexao.status()).toBe(200);
+      expect(await conexao.json()).toMatchObject({ disponivel: false, autoriza_emissao: false, conexoes: [] });
+    }
     await seller.screenshot({ path: info.outputPath("rascunho-mtr-comercial.png"), fullPage: true });
     const token = await buyer.evaluate(() => localStorage.getItem("zenwaste.auth-token"));
     const order = await request.get(api + `/orders/${pedido.id}/`, { headers: { Authorization: `Bearer ${token}` } });
@@ -136,7 +151,7 @@ test("três cadastros pela interface, estoque, anúncio, cotação, pagamento sa
 test("interfaces públicas acessíveis em desktop e celular, sem perfil no login e com teclado", async ({ page }, info) => {
   await page.route("**/*", route => {
     const u = new URL(route.request().url());
-    return ["http://127.0.0.1:5201", "http://127.0.0.1:8011"].includes(u.origin) ? route.continue() : route.abort();
+    return origensPermitidas.includes(u.origin) ? route.continue() : route.abort();
   });
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 });

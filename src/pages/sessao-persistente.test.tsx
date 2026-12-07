@@ -47,7 +47,7 @@ describe("retorno à landing com sessão persistente", () => {
     abrir("/login");
     fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: empresaR1.email } });
     fireEvent.change(screen.getByLabelText("Senha", { exact: true }), { target: { value: "senha-ficticia" } });
-    fireEvent.click(screen.getByRole("button", { name: "Entrar", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("heading", { name: "Painel da empresa" });
     fireEvent.click(screen.getByRole("link", { name: "Voltar à landing" }));
     const acessos = await screen.findAllByRole("link", { name: "Acessar meu painel" });

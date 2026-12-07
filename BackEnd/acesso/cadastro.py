@@ -28,6 +28,15 @@ class CadastroPublico(serializers.Serializer):
     def to_internal_value(self, data):
         if not isinstance(data, dict):
             raise serializers.ValidationError({"message": "Informe os campos do cadastro."})
+        # Compatibilidade com o formulário já publicado em 4118e54. Não há
+        # segundo campo persistido nem outro caminho para atribuir capacidades.
+        if "perfil" in data:
+            if "tipoCadastro" in data:
+                raise serializers.ValidationError({
+                    "tipoCadastro": "Envie somente tipoCadastro. O nome perfil pertence ao contrato anterior.",
+                })
+            data = data.copy()
+            data["tipoCadastro"] = data.pop("perfil")
         desconhecidos = set(data) - set(self.fields)
         if desconhecidos:
             raise serializers.ValidationError({"message": "O cadastro contém campos não permitidos."})
