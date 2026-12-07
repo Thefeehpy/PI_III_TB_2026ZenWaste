@@ -4,7 +4,7 @@ import { empresaR1 } from "@/test/fixtures/acesso";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("contratos empresariais de autenticação", () => {
-  it.each([{}, { user: {} }, { user: { ...empresaR1, ativo: false } }, { user: { ...empresaR1, roles: ["motorista"] } }, { user: { ...empresaR1, cnpj: "123" } }])("não confirma uma identidade incompleta ou inválida", async (resposta) => {
+  it.each([{}, { user: {} }, { user: { ...empresaR1, ativo: false } }, { user: { ...empresaR1, roles: ["motorista"] } }, { user: { ...empresaR1, cnpj: "123" } }, { user: { ...empresaR1, usuarioId: 123 } }])("não confirma uma identidade incompleta ou inválida", async (resposta) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(resposta), { status: 200 })));
     await expect(servicoAutenticacao.obterEmpresaAtual()).rejects.toMatchObject({ status: 200, tipo: "resposta_invalida" });
   });

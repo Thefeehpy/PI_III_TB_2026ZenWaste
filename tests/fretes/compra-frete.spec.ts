@@ -10,10 +10,9 @@ test.use({ trace: "off", navigationTimeout: 60000, actionTimeout: 60000 });
 async function login(page: Page, papel: string) {
   await page.goto("/login", { waitUntil: "domcontentloaded" });
   const carrier = papel === "transportadora";
-  if (carrier) await page.getByRole("button", { name: "Transportadora Cotações e fretes reais" }).click();
   await page.getByLabel("E-mail", { exact: true }).fill(contas[papel].email);
   await page.getByLabel("Senha", { exact: true }).fill(senha);
-  await page.getByRole("button", { name: carrier ? "Entrar como transportadora" : "Entrar no painel", exact: true }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).toHaveURL(carrier ? /\/carrier\/dashboard$/ : /\/dashboard$/, { timeout: 45000 });
 }
 

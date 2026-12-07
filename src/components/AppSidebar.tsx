@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import logo from "@/assets/logo-zenwaste.png";
 import logoIcon from "@/assets/icone-logo.png";
+import { rotaPermitida } from "@/lib/rotas-autenticacao";
 import {
   Sidebar,
   SidebarContent,
@@ -67,7 +68,7 @@ export function AppSidebar() {
           <SidebarGroupLabel>Gestão Interna</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {dashboardItems.map((item) => (
+              {[...dashboardItems, ...(user?.roles.includes("transportadora") ? [{ title: "Portal da Transportadora", url: "/carrier/dashboard", icon: Truck }] : [])].filter(item => rotaPermitida(user, item.url)).map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild isActive={isActive(item.url)}>
                     <NavLink to={item.url} end className="hover:bg-sidebar-accent/50" activeClassName="bg-sidebar-accent text-sidebar-primary font-medium">

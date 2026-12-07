@@ -1,4 +1,5 @@
 from django.contrib.auth.hashers import check_password, identify_hasher, make_password
+from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower
 from localflavor.br.models import BRCNPJField
@@ -35,10 +36,24 @@ class Empresa(models.Model):
         self.senha = make_password(senha_pura)
 
     def validar_senha(self, senha_pura):
+        if self.senha == "!":
+            return False
         if senha_ja_criptografada(self.senha):
             return check_password(senha_pura, self.senha)
 
         return self.senha == senha_pura
+
+
+class VinculoUsuarioEmpresa(models.Model):
+    """Conta de acesso comercial, sem atestar representação física ou ambiental.
+
+    Uma conta de login por empresa conserva o contrato atual de login por e-mail
+    empresarial. O mesmo usuário pode ter contextos em mais de uma empresa.
+    Revogação é feita por ativo=False, preservando o vínculo e seu histórico.
+    """
+    empresa = models.OneToOneField(Empresa, on_delete=models.PROTECT, related_name="acesso_usuario")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="acessos_empresariais")
+    ativo = models.BooleanField(default=True)
 
 
 class PapelEmpresa(models.Model):
