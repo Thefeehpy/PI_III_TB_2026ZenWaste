@@ -28,6 +28,25 @@ function detalhes(pagina: Page) {
     .getByRole("dialog")
     .filter({ has: pagina.getByRole("tab", { name: "Resumo", exact: true }) });
 }
+async function abrirSecaoDetalhe(pagina: Page, secao: "Cota\u00e7\u00f5es" | "Entrega" | "Diverg\u00eancias") {
+  const dialogo = detalhes(pagina);
+  await dialogo.getByRole("tab", { name: "Resumo", exact: true }).click();
+  const adicionais = dialogo.locator("summary").filter({ hasText: /^Informa\u00e7\u00f5es adicionais$/ });
+  const abrirAdicionais = async () => {
+    if (!await adicionais.evaluate(el => (el.parentElement as HTMLDetailsElement).open)) await adicionais.click();
+  };
+  if (secao === "Cota\u00e7\u00f5es") {
+    const cotacoes = dialogo.locator("summary").filter({ hasText: /^Cota\u00e7\u00f5es e convites$/ });
+    if (!await cotacoes.isVisible()) await abrirAdicionais();
+    if (!await cotacoes.evaluate(el => (el.parentElement as HTMLDetailsElement).open)) await cotacoes.click();
+  } else {
+    await abrirAdicionais();
+    if (secao === "Diverg\u00eancias") {
+      const financeiro = dialogo.locator("summary").filter({ hasText: /^Financeiro e diverg\u00eancias$/ });
+      if (!await financeiro.evaluate(el => (el.parentElement as HTMLDetailsElement).open)) await financeiro.click();
+    }
+  }
+}
 async function abrirProcesso(pagina: Page, material: string) {
   await pagina
     .locator("article")
@@ -111,9 +130,7 @@ async function classificar(pagina: Page, modalidade: string) {
   await expect(dialogo).not.toBeVisible();
 }
 async function cotar(pagina: Page, empresa = "transportadora", valor = "500") {
-  await detalhes(pagina)
-    .getByRole("tab", { name: "Cotações", exact: true })
-    .click();
+  await abrirSecaoDetalhe(pagina, "Cotações");
   await detalhes(pagina)
     .getByRole("button", { name: "Registrar cotação", exact: true })
     .click();
@@ -143,7 +160,7 @@ async function registrarDocumento(pagina: Page, numero: string, valor: string) {
 }
 async function retirar(pagina: Page) {
   const dialogo = detalhes(pagina);
-  await dialogo.getByRole("tab", { name: "Entrega", exact: true }).click();
+  await abrirSecaoDetalhe(pagina, "Entrega");
   await dialogo
     .getByLabel("Nome da foto de retirada", { exact: true })
     .fill("retirada-sintetica.png");
@@ -172,9 +189,7 @@ async function assinar(pagina: Page, dialogo: Locator) {
 async function receber(pagina: Page, material: string) {
   await entrar(pagina, "compradora");
   await abrirProcesso(pagina, material);
-  await detalhes(pagina)
-    .getByRole("tab", { name: "Entrega", exact: true })
-    .click();
+  await abrirSecaoDetalhe(pagina, "Entrega");
   await detalhes(pagina)
     .getByRole("button", { name: "Confirmar recebimento", exact: true })
     .click();
@@ -237,9 +252,7 @@ test("B — recebimento divergente mantém auditoria pendente até aceite", asyn
   ).toBeVisible();
   await entrar(pagina);
   await abrirProcesso(pagina, "Material E2E B");
-  await detalhes(pagina)
-    .getByRole("tab", { name: "Divergências", exact: true })
-    .click();
+  await abrirSecaoDetalhe(pagina, "Divergências");
   await detalhes(pagina)
     .getByRole("button", { name: "Aceitar diferença", exact: true })
     .click();
@@ -268,9 +281,7 @@ test("C — correções preservam versões e análises anteriores", async ({
   await classificar(pagina, "contratado");
   await registrarDocumento(pagina, "CTE-E2E-C1", "650");
   await registrarDocumento(pagina, "CTE-E2E-C2", "620");
-  await detalhes(pagina)
-    .getByRole("tab", { name: "Divergências", exact: true })
-    .click();
+  await abrirSecaoDetalhe(pagina, "Divergências");
   await expect(
     detalhes(pagina).getByText("Substituída por correção", { exact: true }),
   ).toBeVisible();
@@ -330,9 +341,7 @@ test("E — isolamento, cotações próprias e rejeição de comandos indevidos"
   await cotar(pagina, "concorrente", "999");
   await entrar(pagina, "transportadora");
   await abrirProcesso(pagina, "Segurança E2E");
-  await detalhes(pagina)
-    .getByRole("tab", { name: "Cotações", exact: true })
-    .click();
+  await abrirSecaoDetalhe(pagina, "Cotações");
   await expect(
     detalhes(pagina).getByText(cenario.transportadora.nome, { exact: true }),
   ).toBeVisible();
@@ -372,9 +381,7 @@ test("F — assinatura, idempotência, alocação e cancelamento são validados 
   await classificar(pagina, "retirada_cliente");
   await entrar(pagina, "compradora");
   await abrirProcesso(pagina, "Integridade E2E");
-  await detalhes(pagina)
-    .getByRole("tab", { name: "Entrega", exact: true })
-    .click();
+  await abrirSecaoDetalhe(pagina, "Entrega");
   await detalhes(pagina)
     .getByRole("button", { name: "Confirmar recebimento", exact: true })
     .click();

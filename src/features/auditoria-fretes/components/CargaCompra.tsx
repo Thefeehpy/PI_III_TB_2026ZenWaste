@@ -17,7 +17,6 @@ export function CargaCompra({ frete, busy, salvar, recusar }: {
   const [peso, setPeso] = useState("");
   const [recusando, setRecusando] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [erro, setErro] = useState("");
   const t = frete.contratacao_compra;
   if (!t) return null;
   const faltaOrigem = !frete.origem.trim() || frete.origem === "A confirmar pela vendedora";
@@ -43,9 +42,20 @@ export function CargaCompra({ frete, busy, salvar, recusar }: {
     </>}
     {!aguardando && <p className="text-sm text-muted-foreground">{({ aguardando_carga: "Prazo da reserva encerrado.", cotando: "Recebendo propostas das transportadoras.", aguardando_pagamento: "Aguardando pagamento da compradora.", contratado: "Transporte contratado.", cancelado: "Solicitação encerrada." } as Record<string, string>)[t.situacao]}</p>}
     {t.motivo_recusa_carga && <p className="text-sm">Recusa: {t.motivo_recusa_carga}</p>}
-    {t.mtr.draftId && frete.permissoes.gerenciar && <Button asChild variant="outline"><Link to={`/dashboard/mtr?rascunho=${t.mtr.draftId}`}>Revisar MTR</Link></Button>}
-    {t.mtr.documentAvailable && <Button variant="outline" onClick={() => void baixarDocumentoMTR(frete.id).catch(e => setErro(e.message))}>Baixar MTR</Button>}
+    <DocumentosAmbientaisCarga frete={frete} />
+  </section>;
+}
+
+export function DocumentosAmbientaisCarga({ frete }: { frete: FreteDetalheDTO }) {
+  const [erro, setErro] = useState("");
+  const mtr = frete.contratacao_compra?.mtr;
+  if (!mtr) return null;
+  return <div className="space-y-3">
+    <div className="flex flex-wrap gap-2">
+      {mtr.draftId && frete.permissoes.gerenciar && <Button asChild variant="outline"><Link to={`/dashboard/mtr?rascunho=${mtr.draftId}`}>Revisar MTR</Link></Button>}
+      {mtr.documentAvailable && <Button variant="outline" onClick={() => void baixarDocumentoMTR(frete.id).catch(e => setErro(e.message))}>Baixar MTR</Button>}
+    </div>
     {erro && <p role="alert">{erro}</p>}
     <BaixaAmbiental frete={frete} />
-  </section>;
+  </div>;
 }
