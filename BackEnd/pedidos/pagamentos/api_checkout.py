@@ -27,6 +27,7 @@ CONFLITOS = {
     "CHAVE_OU_RECURSO_JA_RESERVADO", "OBRIGACAO_JA_RESERVADA", "OBRIGACAO_DIVERGENTE",
     "LEGADO_FINANCEIRO_NAO_CONVERTIVEL", "PEDIDO_INELEGIVEL",
     "MATERIAL_E_FRETE_DIVERGENTES", "MATERIAL_NAO_DISCRIMINADO", "VALOR_COMERCIAL_DIVERGENTE",
+    "VENDEDORA_ASAAS_NAO_AUTORIZADA",
 }
 INDETERMINADOS = {
     "RESULTADO_INDETERMINADO", "DESPACHO_EM_ANDAMENTO", "AGUARDAR_RETRY",
@@ -58,11 +59,17 @@ def pedido_da_compradora(pk, empresa):
     ).first()
 
 
-def tentativas(pedido):
-    return pedido.pagamentos.select_related("obrigacao", "checkpoint", "confirmacao").filter(
+def tentativas(pedido, backend):
+    qs = pedido.pagamentos.select_related("obrigacao", "checkpoint", "confirmacao").filter(
         obrigacao__pedido=pedido, obrigacao__pagadora_id=pedido.empresa_compradora_id,
-        modo="MOCK", finalidade="material", moeda="BRL", metodo="checkout",
-    ).order_by("-ocupa_obrigacao", "-criado_em", "-pk")
+        modo=backend["modo"], provedor=backend["provedor"], ambiente=backend["ambiente"],
+        finalidade="material", moeda="BRL", metodo="checkout",
+    )
+    if backend["modo"] == "ASAAS_PIX_SANDBOX":
+        qs = qs.filter(conta_recebedora_ref=backend["conta_recebedora_ref"],
+                       aplicacao_ref=backend["aplicacao_ref"],
+                       obrigacao__recebedora_id=backend["vendedora_permitida_id"])
+    return qs.order_by("-ocupa_obrigacao", "-criado_em", "-pk")
 
 
 def pode_repetir(pedido, tentativa, agora):
@@ -82,11 +89,11 @@ def pode_repetir(pedido, tentativa, agora):
     )
 
 
-def revisar(pedido, agora):
+def revisar(pedido, agora, backend):
     recebedora = pedido.anuncio.produto.empresa
     snapshot = snapshot_pedido(pedido, recebedora.pk)
     transporte = getattr(pedido, "transporte", None) if pedido.modalidade_entrega == "quote" else None
-    tentativa = tentativas(pedido).first()
+    tentativa = tentativas(pedido, backend).first()
     sha = digest(snapshot)
     return {
         "pedido_id": str(pedido.pk),
@@ -141,27 +148,36 @@ def sessao(pedido, tentativa, revisao, agora):
         ).exists()
     ):
         pendencias.append("CONFIRMACAO_EM_REVISAO")
+    recurso_sessao = tentativa.recursos_financeiros.filter(
+        tipo="sessao", provedor=tentativa.provedor, ambiente=tentativa.ambiente,
+        conta_recebedora_ref=tentativa.conta_recebedora_ref, aplicacao_ref=tentativa.aplicacao_ref,
+    ).first()
     redirecionar = (
         not pendencias and estado in ("sessao_criada", "pendente")
         and tentativa.expira_em > agora and pedido.reserva_expira_em > agora
         and pedido.situacao in ("awaiting_payment", "pending") and not pedido.cancelamento_solicitado
         and tentativa.ocupa_obrigacao and not tentativa.confirmacao_id and not pedido.material_cumprido
-        and tentativa.recursos_financeiros.filter(
-            tipo="sessao", provedor="mock", ambiente="mock",
-            conta_recebedora_ref=tentativa.conta_recebedora_ref, aplicacao_ref=tentativa.aplicacao_ref,
-        ).exists()
+        and recurso_sessao is not None
     )
+    if redirecionar and tentativa.modo == "MOCK":
+        checkout_url = f"/checkout/hospedado/pedido/{pedido.pk}/simulador/{tentativa.pk}"
+    elif redirecionar and tentativa.modo == "ASAAS_PIX_SANDBOX":
+        from urllib.parse import quote
+        checkout_url = f"https://asaas.com/checkoutSession/show?id={quote(recurso_sessao.identificador, safe='')}"
+    else:
+        checkout_url = None
     return {
         "tentativa_id": str(tentativa.pk),
         "pedido_id": str(pedido.pk),
         "finalidade": "material",
-        "modo": "MOCK",
+        "modo": tentativa.modo,
         "moeda": "BRL",
         "valor_centavos": o.valor_centavos,
         "snapshot_digest": o.snapshot_sha256,
         "situacao": estado,
         "expira_em": serializar(tentativa.expira_em),
-        "checkout_url": f"/checkout/hospedado/pedido/{pedido.pk}/simulador/{tentativa.pk}" if redirecionar else None,
+        "checkout_url": checkout_url,
+        "checkout_resource_id": recurso_sessao.identificador if recurso_sessao and tentativa.modo == "ASAAS_PIX_SANDBOX" else None,
         "redirect_confirmado": redirecionar,
         "conciliacao_pendente": bool(pendencias),
         "recibo_id": str(tentativa.confirmacao_id) if tentativa.confirmacao_id and not pendencias else None,
@@ -177,9 +193,24 @@ class CheckoutAPI(VisaoAPIZenWaste):
         resposta["Cache-Control"] = "no-store"
         return resposta
 
-    def _adapter(self):
+    def _backend(self):
+        if getattr(settings, "ASAAS_CHECKOUT_SANDBOX_ENABLED", False):
+            from .asaas_sandbox import ASAAS_APPLICATION_REF, AsaasPixSandbox
+            if not AsaasPixSandbox.configurado():
+                return None
+            return {
+                "modo": "ASAAS_PIX_SANDBOX", "provedor": "asaas", "ambiente": "sandbox",
+                "conta_recebedora_ref": settings.ASAAS_SANDBOX_WALLET_ID,
+                "aplicacao_ref": ASAAS_APPLICATION_REF,
+                "vendedora_permitida_id": str(settings.ASAAS_SANDBOX_SELLER_COMPANY_ID),
+                "factory": lambda _pedido_id: AsaasPixSandbox(),
+            }
         fabrica = getattr(settings, "FIN04_MOCK_ADAPTER", None)
-        return fabrica if settings.DEBUG and callable(fabrica) else None
+        if settings.DEBUG and callable(fabrica):
+            return {"modo": "MOCK", "provedor": "mock", "ambiente": "mock",
+                    "conta_recebedora_ref": "", "aplicacao_ref": "zenwaste-fin02-mock",
+                    "vendedora_permitida_id": "", "factory": fabrica}
+        return None
 
     def _erro(self, erro):
         if erro.codigo == "PEDIDO_NAO_ENCONTRADO":
@@ -191,7 +222,8 @@ class CheckoutAPI(VisaoAPIZenWaste):
     def get(self, requisicao, pk, tentativa_id=None):
         if self.operacao == "criar":
             return self.http_method_not_allowed(requisicao, pk)
-        if not self._adapter():
+        backend = self._backend()
+        if not backend:
             return nao_encontrado()
         try:
             with leitura():
@@ -202,13 +234,13 @@ class CheckoutAPI(VisaoAPIZenWaste):
                 if pedido is None:
                     return nao_encontrado()
                 if tentativa_id is not None:
-                    tentativa = tentativas(pedido).filter(pk=tentativa_id).first()
+                    tentativa = tentativas(pedido, backend).filter(pk=tentativa_id).first()
                     if tentativa is None:
                         return nao_encontrado()
                 else:
-                    tentativa = tentativas(pedido).first()
+                    tentativa = tentativas(pedido, backend).first()
                 agora = timezone.now()
-                revisao = revisar(pedido, agora)
+                revisao = revisar(pedido, agora, backend)
                 if self.operacao == "revisar":
                     return Response(revisao)
                 resultado, pendencias = sessao(pedido, tentativa, revisao, agora) if tentativa else (None, [])
@@ -227,8 +259,8 @@ class CheckoutAPI(VisaoAPIZenWaste):
     def post(self, requisicao, pk, tentativa_id=None):
         if self.operacao != "criar":
             return self.http_method_not_allowed(requisicao, pk)
-        fabrica = self._adapter()
-        if not fabrica:
+        backend = self._backend()
+        if not backend:
             return nao_encontrado()
         empresa, erro = exigir_empresa(requisicao)
         if erro is not None:
@@ -243,9 +275,13 @@ class CheckoutAPI(VisaoAPIZenWaste):
             return falha("COMANDO_INVALIDO", 400, "Informe finalidade material, revisão e chave idempotente válidas.")
         sha = corpo["snapshot_digest"]
         try:
-            tentativa = criar_intencao(pk, empresa, chave, snapshot_esperado=sha)
+            adapter = backend["factory"](pk)
+            tentativa = criar_intencao(pk, empresa, chave, snapshot_esperado=sha,
+                modo=backend["modo"], provedor=backend["provedor"], ambiente=backend["ambiente"],
+                conta_recebedora_ref=backend["conta_recebedora_ref"], aplicacao_ref=backend["aplicacao_ref"],
+                vendedora_permitida_id=backend["vendedora_permitida_id"])
             try:
-                executar_despacho(tentativa.pk, fabrica(pk), snapshot_esperado=sha)
+                executar_despacho(tentativa.pk, adapter, snapshot_esperado=sha)
             except ErroFIN02 as erro:
                 if erro.codigo not in INDETERMINADOS:
                     raise
@@ -253,11 +289,11 @@ class CheckoutAPI(VisaoAPIZenWaste):
                 pedido = pedido_da_compradora(pk, empresa)
                 if pedido is None:
                     return nao_encontrado()
-                tentativa = tentativas(pedido).filter(pk=tentativa.pk).first()
+                tentativa = tentativas(pedido, backend).filter(pk=tentativa.pk).first()
                 if tentativa is None:
                     return nao_encontrado()
                 agora = timezone.now()
-                resultado, pendencias = sessao(pedido, tentativa, revisar(pedido, agora), agora)
+                resultado, pendencias = sessao(pedido, tentativa, revisar(pedido, agora, backend), agora)
                 return Response(resultado, status=202 if pendencias else 200)
         except ErroFIN02 as erro:
             return self._erro(erro)

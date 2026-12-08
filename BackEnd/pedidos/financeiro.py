@@ -25,6 +25,7 @@ class ModoFinanceiro(str, Enum):
     MOCK = "MOCK"
     MERCADO_PAGO_HOMOLOG = "MERCADO_PAGO_HOMOLOG"
     MERCADO_PAGO_PROD = "MERCADO_PAGO_PROD"
+    ASAAS_PIX_SANDBOX = "ASAAS_PIX_SANDBOX"
 
 
 class AmbienteFinanceiro(str, Enum):
@@ -32,11 +33,13 @@ class AmbienteFinanceiro(str, Enum):
     MOCK = "mock"
     HOMOLOGACAO = "homologacao"
     PRODUCAO = "producao"
+    SANDBOX = "sandbox"
 
 
 class ProvedorFinanceiro(str, Enum):
     MOCK = "mock"
     MERCADO_PAGO = "mercado_pago"
+    ASAAS = "asaas"
 
 
 # A proveniência é declarada por configuração/evidência do backend.
@@ -48,6 +51,7 @@ _PROVENIENCIA_POR_MODO = {
     ModoFinanceiro.MERCADO_PAGO_PROD: (
         ProvedorFinanceiro.MERCADO_PAGO, AmbienteFinanceiro.PRODUCAO,
     ),
+    ModoFinanceiro.ASAAS_PIX_SANDBOX: (ProvedorFinanceiro.ASAAS, AmbienteFinanceiro.SANDBOX),
 }
 
 
@@ -307,6 +311,8 @@ class NotificacaoFinanceira:
 
     evento_id: str
     recurso: RecursoFinanceiro
+    tipo_evento: str = ""
+    referencia_externa: str = ""
 
     def __post_init__(self):
         _identificador(self.evento_id)

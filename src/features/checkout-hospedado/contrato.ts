@@ -10,9 +10,9 @@ export interface RevisaoCheckout {
 export type SituacaoSessao = "sessao_criada" | "pendente" | "indeterminado" | "confirmado" | "expirado";
 export interface SessaoCheckout {
   tentativa_id: string; pedido_id: string; finalidade: "material";
-  modo: "MOCK" | "MERCADO_PAGO_HOMOLOG"; moeda: "BRL"; valor_centavos: number;
+  modo: "MOCK" | "MERCADO_PAGO_HOMOLOG" | "ASAAS_PIX_SANDBOX"; moeda: "BRL"; valor_centavos: number;
   snapshot_digest: string; situacao: SituacaoSessao; expira_em: string;
-  checkout_url: string | null; redirect_confirmado: boolean;
+  checkout_url: string | null; checkout_resource_id?: string | null; redirect_confirmado: boolean;
   conciliacao_pendente: boolean; recibo_id: string | null;
 }
 export interface EstadoCheckout {
@@ -32,4 +32,9 @@ export class ErroCheckout extends Error {
   constructor(public codigo: string, public status = 0) { super(codigo); }
 }
 export const permiteDemo = () => import.meta.env.DEV || import.meta.env.MODE === "test";
-export const permiteConectado = () => import.meta.env.DEV && import.meta.env.VITE_FIN04_CHECKOUT_MOCK === "true";
+export const permiteConectado = () => import.meta.env.DEV && (
+  import.meta.env.VITE_FIN04_CHECKOUT_MOCK === "true" || import.meta.env.VITE_FIN04_CHECKOUT_ASAAS_SANDBOX === "true"
+);
+export const modoCheckoutConectado = () => import.meta.env.DEV && import.meta.env.VITE_FIN04_CHECKOUT_ASAAS_SANDBOX === "true"
+  ? "ASAAS_PIX_SANDBOX" as const
+  : permiteConectado() ? "MOCK" as const : null;

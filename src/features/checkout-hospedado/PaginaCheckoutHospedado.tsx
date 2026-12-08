@@ -8,7 +8,7 @@ import { CheckoutShell, PaymentPanel } from "@/components/payment/CheckoutUI";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatMoney, formatQuantity } from "@/lib/payment";
 import { criarClienteCheckout, destinoCheckout, situacaoPagamento, type ClienteCheckout } from "./cliente";
-import { permiteConectado, permiteDemo, type CenarioDemo } from "./contrato";
+import { modoCheckoutConectado, permiteConectado, permiteDemo, type CenarioDemo } from "./contrato";
 import { limparIntencaoDemo } from "./intencao";
 import { transporteCheckoutApi } from "./transporte-api";
 import { mensagemCheckout, useCheckoutHospedado } from "./use-checkout";
@@ -34,6 +34,7 @@ function AcessoConectado() {
   const auth = useAuth();
   const navigate = useNavigate();
   const [pedido, definirPedido] = useState("");
+  const modo = modoCheckoutConectado();
   return <PaymentPanel title="Consultar pedido" icon={<LockKeyhole className="h-5 w-5" aria-hidden="true"/>}>
     {auth.isLoading ? <p role="status">Validando sessão…</p> : auth.sessionStatus === "unavailable" ?
       <Aviso titulo="Sessão indisponível" erro>
@@ -44,7 +45,7 @@ function AcessoConectado() {
         event.preventDefault();
         navigate(`${raiz}/pedido/${encodeURIComponent(pedido.trim().toLowerCase())}`);
       }}>
-        <p className="text-sm text-muted-foreground">{auth.user?.razaoSocial} · checkout MOCK local</p>
+        <p className="text-sm text-muted-foreground">{auth.user?.razaoSocial} · {modo === "ASAAS_PIX_SANDBOX" ? "Pix Asaas em sandbox" : "checkout MOCK local"}</p>
         <label className="block text-sm" htmlFor="pedido-hospedado">Identificador do pedido</label>
         <input id="pedido-hospedado" className={select} required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           value={pedido} onChange={event => definirPedido(event.target.value)} autoComplete="off"/>
@@ -99,13 +100,15 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
   const replay = t && f.intencao && r?.replay_permitido && ["sessao_criada", "indeterminado"].includes(t.situacao);
   const situacao = e ? situacaoPagamento(e) : null;
   let destino: string | null = null;
-  if (t?.modo === "MOCK" && t.checkout_url && situacao === "aguardando") {
+  if ((t?.modo === "MOCK" || t?.modo === "ASAAS_PIX_SANDBOX") && t.checkout_url && situacao === "aguardando") {
     try { destino = destinoCheckout(t, demo ? empresa : undefined); } catch { /* URL não vira ação navegável. */ }
   }
   const ir = () => {
     try {
-      if (t?.modo !== "MOCK") return;
-      nav(destinoCheckout(t, demo ? empresa : undefined));
+      if (!t || !destino) return;
+      const url = destinoCheckout(t, demo ? empresa : undefined);
+      if (t.modo === "ASAAS_PIX_SANDBOX") window.location.assign(url);
+      else if (t.modo === "MOCK") nav(url);
     }
     catch (erro) { definirErroRedirect(mensagemCheckout(erro)); }
   };
@@ -127,7 +130,7 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
   };
   const titulos = {
     aguardando: "Aguardando pagamento", conciliacao: "Pagamento em conciliação",
-    confirmado: demo ? "Confirmado pelo serviço simulado" : "Pagamento MOCK confirmado pelo servidor",
+    confirmado: demo ? "Confirmado pelo serviço simulado" : t?.modo === "ASAAS_PIX_SANDBOX" ? "Pagamento Pix confirmado pelo Asaas" : "Pagamento MOCK confirmado pelo servidor",
     expirado: "Sessão expirada",
   };
   return <CheckoutShell step={simulador ? 2 : acompanhando ? 3 : 1} steps={passos}
@@ -137,7 +140,7 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
     backTo={raiz} backLabel={demo ? "Escolher outro cenário de demonstração" : "Escolher outro pedido"}>
     {demo ? <><AvisoDemo/><div className="mb-6 flex flex-wrap items-center justify-between gap-3"><Badge variant="secondary">Empresa {empresa} · fictícia</Badge>
       {!simulador && <label className="text-sm">Trocar empresa fictícia<select aria-label="Trocar empresa fictícia" className={select} value={empresa} onChange={event => nav(caminhoPedido(event.target.value, acompanhando))}><option value="A">Empresa A</option><option value="B">Empresa B</option></select></label>}</div>
-    </> : <Badge className="mb-6" variant="outline">Ensaio conectado · ambiente MOCK</Badge>}
+    </> : <Badge className="mb-6" variant="outline">Ensaio conectado · ambiente {t?.modo === "ASAAS_PIX_SANDBOX" ? "Asaas sandbox · Pix" : "MOCK"}</Badge>}
     {acompanhando && <p className="mb-5 rounded-lg border bg-muted/40 p-4 text-sm">O estado abaixo vem de uma nova consulta {demo ? "ao serviço simulado" : "à API do ZenWaste"}.</p>}
     {f.carregando && <Aviso titulo="Consultando pedido"><p>Aguarde a revisão e o estado da tentativa.</p></Aviso>}
     {(f.erro || erroRedirect) && <Aviso titulo="Consulta indisponível" erro><p>{f.erro || erroRedirect}</p><Button variant="outline" onClick={() => { definirErroRedirect(""); f.atualizar(); }}>Atualizar revisão e consultar status</Button></Aviso>}
@@ -157,10 +160,10 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
           <p className="text-sm text-muted-foreground">A confirmação depende da conciliação no servidor.</p>}
           <Button disabled={retornando} className="min-h-11 w-full" onClick={() => void voltar()}>Simular retorno à aplicação<ArrowRight className="h-4 w-4" aria-hidden="true"/></Button>
         </div>}</> : <div className="space-y-5">
-          {situacao && <Aviso titulo={titulos[situacao]}><p>{situacao === "confirmado" ? (demo ? "A confirmação foi registrada pela fixture do serviço." : "A conciliação registrou o pagamento fictício do material.") : situacao === "conciliacao" ? "A tentativa permanece registrada enquanto faltam evidências." : situacao === "expirado" ? "A sessão venceu. Consulte a revisão para acompanhar o pedido." : t ? "Sua sessão está pronta. Você pode continuar no checkout local ou consultar novamente." : "Revise o material antes de preparar o checkout."}</p></Aviso>}
-          {t && <p className="break-all text-xs text-muted-foreground">Tentativa: {t.tentativa_id} · Ambiente MOCK</p>}
-          {((!t && e) || replay) && <Button className="min-h-11 w-full" disabled={f.ocupada || (!demo && !r.replay_permitido)} onClick={() => void f.criarOuRecuperar()}>{f.ocupada ? "Consultando e preparando…" : f.intencao ? "Recuperar mesma intenção" : demo ? "Preparar checkout simulado" : "Iniciar checkout MOCK"}<ArrowRight className="h-4 w-4" aria-hidden="true"/></Button>}
-          {t?.checkout_url && situacao === "aguardando" && <><Button disabled={!destino || f.ocupada} className="min-h-11 w-full" onClick={ir}>Ir ao checkout local simulado<ExternalLink className="h-4 w-4" aria-hidden="true"/></Button>{!destino && <p role="alert" className="text-sm text-destructive">Endereço de checkout não autorizado. Consulte o status para continuar com segurança.</p>}</>}
+          {situacao && <Aviso titulo={titulos[situacao]}><p>{situacao === "confirmado" ? (demo ? "A confirmação foi registrada pela fixture do serviço." : t?.modo === "ASAAS_PIX_SANDBOX" ? "O Asaas confirmou a cobrança Pix e o servidor reconciliou o material." : "A conciliação registrou o pagamento fictício do material.") : situacao === "conciliacao" ? "A tentativa permanece registrada enquanto faltam evidências." : situacao === "expirado" ? "A sessão venceu. Consulte a revisão para acompanhar o pedido." : t?.modo === "ASAAS_PIX_SANDBOX" ? "Sua sessão Asaas está pronta. Você pode continuar no checkout Pix ou consultar novamente." : t ? "Sua sessão está pronta. Você pode continuar no checkout local ou consultar novamente." : "Revise o material antes de preparar o checkout."}</p></Aviso>}
+          {t && <p className="break-all text-xs text-muted-foreground">Tentativa: {t.tentativa_id} · Ambiente {t.modo === "ASAAS_PIX_SANDBOX" ? "Asaas sandbox" : "MOCK"}</p>}
+          {((!t && e) || replay) && <Button className="min-h-11 w-full" disabled={f.ocupada || (!demo && !r.replay_permitido)} onClick={() => void f.criarOuRecuperar()}>{f.ocupada ? "Consultando e preparando…" : f.intencao ? "Recuperar mesma intenção" : demo ? "Preparar checkout simulado" : modoCheckoutConectado() === "ASAAS_PIX_SANDBOX" ? "Iniciar Pix no Asaas sandbox" : "Iniciar checkout MOCK"}<ArrowRight className="h-4 w-4" aria-hidden="true"/></Button>}
+          {t?.checkout_url && situacao === "aguardando" && <><Button disabled={!destino || f.ocupada} className="min-h-11 w-full" onClick={ir}>{t.modo === "ASAAS_PIX_SANDBOX" ? "Abrir checkout Pix do Asaas" : "Ir ao checkout local simulado"}<ExternalLink className="h-4 w-4" aria-hidden="true"/></Button>{!destino && <p role="alert" className="text-sm text-destructive">Endereço de checkout não autorizado. Consulte o status para continuar com segurança.</p>}</>}
           <Button variant="outline" className="min-h-11 w-full" disabled={f.ocupada} onClick={f.atualizar}><RefreshCw className="h-4 w-4" aria-hidden="true"/>Consultar pagamento</Button>
           {!acompanhando && <Button variant="ghost" className="w-full" asChild><Link to={urlPedido(true)}>Abrir acompanhamento</Link></Button>}
           {acompanhando && <Button variant="ghost" className="w-full" asChild><Link to={urlPedido()}>Voltar à revisão</Link></Button>}
