@@ -51,9 +51,16 @@ def dto(c):
 
 
 class EntradaConexao(ContratoMTR):
-    cpf = serializers.RegexField(r"^[0-9]{11}$", write_only=True)
+    cnpj = serializers.RegexField(r"^[0-9]{14}$", write_only=True, required=False)
+    cpf = serializers.RegexField(r"^[0-9]{11}$", write_only=True, required=False)
     senha = serializers.CharField(max_length=1024, trim_whitespace=False, write_only=True)
     unidade = serializers.IntegerField(min_value=1, max_value=2147483647)
+
+    def validate(self, attrs):
+        if ("cpf" in attrs) == ("cnpj" in attrs):
+            raise serializers.ValidationError("Informe um único documento de acesso.")
+        attrs["cpf_cnpj"] = attrs.pop("cnpj") if "cnpj" in attrs else attrs.pop("cpf")
+        return attrs
 
 
 @sensitive_variables()
@@ -62,7 +69,7 @@ def autenticar_e_salvar(empresa, dados):
         raise ErroMTR("CONEXAO_INDISPONIVEL", "Conexão SIGOR indisponível neste ambiente. Contate o responsável pelo servidor.", 503)
     # Cifra ANTES da chamada; se a chave estiver inválida, não acessa a rede.
     carga = {"empresa": empresa.pk, "operador": None, "unidade": dados["unidade"],
-             "cpfCnpj": dados["cpf"], "senha": dados["senha"]}
+             "cpfCnpj": dados["cpf_cnpj"], "senha": dados["senha"]}
     cifrada = cofre().encrypt(json.dumps(carga, ensure_ascii=False).encode()).decode("ascii")
     try:
         factory = getattr(settings, "MTR_SIGOR_CONEXAO_TRANSPORTE", None)
@@ -72,13 +79,13 @@ def autenticar_e_salvar(empresa, dados):
                 raise ErroSeguro("REDE_NAO_AUTORIZADA")
         else:
             transporte = TransporteHTTPSHomologacao(autorizacao_explicita=opcao("MTR_SIGOR_CONEXAO_REDE_AUTORIZADA"))
-        cliente = ClienteSIGORLeitura(CredenciaisSIGOR(dados["cpf"], dados["senha"], str(dados["unidade"])), transporte)
+        cliente = ClienteSIGORLeitura(CredenciaisSIGOR(dados["cpf_cnpj"], dados["senha"], str(dados["unidade"])), transporte)
         try:
             cliente.autenticar()
         finally:
             cliente.fechar()  # Token nunca é retornado nem persistido.
     except Exception:
-        raise ErroMTR("CONEXAO_NAO_CONFIRMADA", "Não foi possível confirmar o acesso ao SIGOR. Confira CPF, senha, unidade e a disponibilidade do ambiente.", 502) from None
+        raise ErroMTR("CONEXAO_NAO_CONFIRMADA", "Não foi possível confirmar o acesso ao SIGOR. Confira o documento de acesso, a senha, a unidade e a disponibilidade do ambiente.", 502) from None
     with transaction.atomic():
         if not Empresa.objects.select_for_update().filter(pk=empresa.pk, ativo=True).exists():
             raise ErroMTR("EMPRESA_INDISPONIVEL", "Entre novamente na empresa para conectar ao SIGOR.", 403)
@@ -87,7 +94,7 @@ def autenticar_e_salvar(empresa, dados):
         return dto(c)
 
 
-@method_decorator(sensitive_post_parameters("cpf", "senha"), name="dispatch")
+@method_decorator(sensitive_post_parameters("cnpj", "cpf", "senha"), name="dispatch")
 class ConexaoSIGORView(VisaoMTR):
     throttle_classes = [LimiteSessaoOperador]
 
@@ -103,7 +110,7 @@ class ConexaoSIGORView(VisaoMTR):
         entrada = EntradaConexao(data=request.data)
         if not entrada.is_valid():
             # DRF não ecoa valores; mensagem única evita incluir entrada sensível.
-            raise ErroMTR("DADOS_CONEXAO_INVALIDOS", "Informe CPF com 11 dígitos, senha e código de unidade válido.", 400)
+            raise ErroMTR("DADOS_CONEXAO_INVALIDOS", "Informe CNPJ com 14 dígitos (ou CPF com 11), senha e código de unidade válido.", 400)
         return Response(autenticar_e_salvar(self.empresa, entrada.validated_data), headers={"Cache-Control": "no-store"})
 
 

@@ -1,14 +1,16 @@
 # Conexão SIGOR pela interface
 
-Acesso em **MTR Inteligente → Conexão SIGOR**, sem abas de dados empresariais. A empresa é obtida da sessão autenticada. Para conectar, informe CPF, senha SIGOR e unidade diretamente. Não há cadastro nem login adicional de operador pessoal nesta tela. A sessão empresarial continua obrigatória.
+Acesso em **MTR Inteligente → Conexão SIGOR**, sem abas de dados empresariais. A empresa é obtida da sessão autenticada. Para conectar, informe CNPJ, senha SIGOR e unidade diretamente. Não há cadastro nem login adicional de operador pessoal nesta tela. A sessão empresarial continua obrigatória.
 
 ## Contrato
 
 - `GET /api/mtr/sigor/conexao/`: disponibilidade e conexões diretas da empresa da sessão. Não exige token pessoal de operador.
-- `POST /api/mtr/sigor/conexao/`: recebe `cpf` (11 dígitos), `senha` (preservada literalmente) e `unidade` (inteiro positivo). Exige sessão empresarial ativa e HTTPS fora do desenvolvimento. Retorna identificador, unidade, estado e data da última autenticação, nunca senha, CPF ou token SIGOR.
+- `POST /api/mtr/sigor/conexao/`: recebe `cnpj` (14 dígitos), `senha` (preservada literalmente) e `unidade` (inteiro positivo). Exige sessão empresarial ativa e HTTPS fora do desenvolvimento. Retorna identificador, unidade, estado e data da última autenticação, nunca senha, documento ou token SIGOR.
 - `POST /api/mtr/sigor/conexao/{id}/revogar/`: remove a credencial cifrada da conexão direta da própria empresa. Repetição é segura.
 
 Autenticação usa apenas o cliente HML existente e sua rota fixa de token. Não há URL informada pelo usuário, proxy, redirecionamento, retry automático, fallback de método, consulta de catálogo ou emissão nessa ação. O token SIGOR é descartado ao finalizar a verificação. A data significa **último acesso verificado**, não sessão permanente nem comprovação de perfil ambiental.
+
+O campo legado `cpf` (11 dígitos) permanece aceito para compatibilidade; envie somente um documento. O transporte envia o identificador no campo `cpfCnpj` da API SIGOR.
 
 ## Configuração externa
 
@@ -23,7 +25,7 @@ Sem configuração válida, a tela indica a pendência e bloqueia o envio. Nos t
 
 ## Limites e garantias
 
-As credenciais são cifradas com autenticação e vinculadas, dentro do conteúdo cifrado, à empresa e à unidade, com `operador=null` no novo fluxo. O banco mantém uma conexão direta por esse escopo. Não retornar nem registrar os valores sensíveis; manter logs de corpo de requisição desligados também no proxy/APM. Respostas usam `Cache-Control: no-store`. O frontend usa a sessão empresarial existente e limpa a senha SIGOR após sucesso ou falha, sem persistir CPF, senha ou token SIGOR no navegador.
+As credenciais são cifradas com autenticação e vinculadas, dentro do conteúdo cifrado, à empresa e à unidade, com `operador=null` no novo fluxo. O banco mantém uma conexão direta por esse escopo. Não retornar nem registrar os valores sensíveis; manter logs de corpo de requisição desligados também no proxy/APM. Respostas usam `Cache-Control: no-store`. O frontend usa a sessão empresarial existente e limpa a senha SIGOR após sucesso ou falha, sem persistir documento, senha ou token SIGOR no navegador.
 
 Autenticar **não** cria usuário pessoal, `OperadorMTR` ou `VinculoAmbientalSIGOR`, não promove evidências, não modifica permissões do operador e não concede emissão, PDF, leitura ou recebimento. A conexão não substitui o mapeamento privado de conta utilizado pelos executores atuais. Seu reaproveitamento automático por esses executores é uma integração separada: deve conferir empresa, unidade, operador e escopo de cada operação, preservando os gates existentes. Nenhum executor foi alterado para consumir novas credenciais implicitamente.
 

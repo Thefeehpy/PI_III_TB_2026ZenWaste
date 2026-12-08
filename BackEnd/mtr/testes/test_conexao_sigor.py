@@ -78,6 +78,34 @@ class ConexaoSIGORTeste(TestCase):
         self.assertIn(self.api.post(f'/api/mtr/sigor/conexao/{c.pk}/revogar/', {}, format='json').status_code, [401, 403])
         self.assertEqual(TransporteFalso.chamadas, [])
 
+    def test_cnpj_chega_ao_transporte_sem_truncar_e_fica_cifrado(self):
+        dados = {"cnpj": "00000000000001", "senha": self.dados["senha"], "unidade": 12345}
+        enviados = []
+        enviar_original = TransporteFalso.enviar
+
+        def enviar(transporte, pedido):
+            enviados.append(json.loads(pedido._para_http()[3]))
+            return enviar_original(transporte, pedido)
+
+        with patch.object(TransporteFalso, "enviar", enviar):
+            r = self.post(dados)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(enviados, [{"cpfCnpj": dados["cnpj"], "senha": dados["senha"], "unidade": "12345"}])
+        c = ConexaoSIGOR.objects.get()
+        carga = json.loads(Fernet(self.chave).decrypt(c.segredo_cifrado.encode()))
+        self.assertEqual(carga["cpfCnpj"], dados["cnpj"])
+        self.assertNotIn(dados["cnpj"], r.content.decode())
+        self.assertNotIn(dados["cnpj"], c.segredo_cifrado)
+
+    def test_documento_ausente_incompleto_ou_ambiguo_nao_acessa_rede(self):
+        for documento in [{}, {"cnpj": "1234567890123"}, {"cnpj": "123456789012345"},
+                          {"cnpj": "00000000000001", "cpf": "12345678901"}]:
+            with self.subTest(documento=documento):
+                r = self.post({"senha": self.dados["senha"], "unidade": 12345, **documento})
+                self.assertEqual(r.status_code, 400)
+        self.assertEqual(TransporteFalso.chamadas, [])
+        self.assertFalse(ConexaoSIGOR.objects.exists())
+
     def test_isola_empresas_inclusive_com_token_de_operador_alheio(self):
         self.post()
         c = ConexaoSIGOR.objects.get()

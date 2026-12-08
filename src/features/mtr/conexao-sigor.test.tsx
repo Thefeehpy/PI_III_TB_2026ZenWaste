@@ -31,13 +31,13 @@ it("envia acesso somente sob comando e limpa a senha após sucesso", async () =>
   const conectar = vi.spyOn(conexaoSIGOR, "conectar").mockResolvedValue(vinculo);
   render(<ConexaoSIGOR empresa="Empresa teste" voltar={vi.fn()} />);
   await waitFor(() => expect(screen.getByLabelText("Senha do SIGOR")).toBeEnabled());
-  fireEvent.change(screen.getByLabelText("CPF do responsável SIGOR"), { target: { value: "12345678901" } });
+  fireEvent.change(screen.getByLabelText("CNPJ de acesso ao SIGOR"), { target: { value: "00.000.000/0000-01" } });
   fireEvent.change(screen.getByLabelText("Senha do SIGOR"), { target: { value: " SENHA-FICTICIA " } });
   fireEvent.change(screen.getByLabelText("Código da unidade"), { target: { value: "12345" } });
   expect(conectar).not.toHaveBeenCalled();
   fireEvent.submit(screen.getByRole("button", { name: "Verificar e conectar" }).closest("form")!);
   await screen.findByText("Acesso verificado");
-  expect(conectar).toHaveBeenCalledExactlyOnceWith("12345678901", " SENHA-FICTICIA ", 12345);
+  expect(conectar).toHaveBeenCalledExactlyOnceWith("00000000000001", " SENHA-FICTICIA ", 12345);
   expect(screen.getByLabelText("Senha do SIGOR")).toHaveValue("");
 });
 
