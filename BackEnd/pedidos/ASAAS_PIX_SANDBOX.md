@@ -20,7 +20,7 @@ Configure no Asaas Sandbox um webhook `POST` para `/api/payments/webhooks/asaas-
 ## Roteiro de demonstração
 
 1. Aplique as migrações e confirme que a API alcança a conta sandbox autorizada. Confira em **Pix → Minhas chaves** se a conta de teste possui uma chave Pix ativa antes de gerar o Pix.
-2. Entre como empresa compradora de teste e abra um pedido elegível da empresa vendedora configurada.
+2. Entre como empresa compradora de teste e abra um pedido elegível da empresa vendedora configurada em **Minhas compras**. Com uma proposta de frete escolhida, use **Pagar material com Pix no Asaas Sandbox**. Para voltar a uma tentativa em andamento ou conferir a confirmação do material enquanto o frete está pendente, use **Acompanhar Pix do material**.
 3. Na revisão, mostre o preço do material e o frete em linhas separadas. O Checkout deve apresentar apenas o material e Pix.
 4. Inicie o pagamento e abra a página hospedada Asaas. Atualizar o ZenWaste ou voltar pela URL de sucesso deve recuperar a mesma tentativa; a URL de retorno não confirma pagamento.
 5. Pague com o fluxo Pix de teste da conta Asaas Sandbox e aguarde `CHECKOUT_PAID`.

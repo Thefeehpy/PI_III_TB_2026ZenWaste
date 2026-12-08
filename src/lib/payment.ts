@@ -1,5 +1,5 @@
 import { validateCNPJ } from "@/utils/cnpj";
-import type { BuyerDetails, OrderStatus, PaymentMethod } from "@/types/payment";
+import type { BuyerDetails, OrderStatus, PaymentOrder } from "@/types/payment";
 import type { EmpresaAutenticada } from "@/types/empresa";
 import { formatPhone } from "@/utils/input-masks";
 
@@ -17,10 +17,11 @@ export const formatDate = (value: string) =>
   });
 export const calculateTotal = (price: number, quantity: number) =>
   Math.round(Math.round(price * 100) * quantity);
-export const methodLabels: Record<PaymentMethod, string> = {
+export const methodLabels: Record<NonNullable<PaymentOrder["method"]>, string> = {
   credit: "Cartão de crédito",
   debit: "Cartão de débito",
   pix: "Pix",
+  checkout: "Checkout hospedado",
 };
 export const statusLabels: Record<OrderStatus, string> = {
   awaiting_payment: "Aguardando pagamento",

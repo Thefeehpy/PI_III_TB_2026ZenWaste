@@ -13,6 +13,7 @@ import { hojeLocal } from "@/lib/endereco-entrega";
 import { formatInventoryCalendarDate } from "@/lib/inventory";
 import { formatDate, formatQuantity } from "@/lib/payment";
 import type { PaymentOrder } from "@/types/payment";
+import { caminhoPixAsaas } from "@/features/checkout-hospedado/contrato";
 
 const rotulos = { pending: "Aguardando aprovação da vendedora", approved: "Dia da coleta aprovado", rejected: "A vendedora pediu outra data" };
 
@@ -38,6 +39,7 @@ function FormularioColeta({ order, vendedora, aoAtualizar }: { order: PaymentOrd
   const reservaVigente = Boolean(order.reservationExpiresAt && Date.parse(order.reservationExpiresAt) > Date.now());
   const vigente = order.status === "awaiting_payment" && reservaVigente;
   const encerrado = order.status === "canceled" || (order.status === "expired" && !reservaVigente);
+  const pixAsaas = coleta.status === "approved" ? caminhoPixAsaas(order) : null;
   async function executar(acao: "propor" | "aprovar" | "recusar" | "cancelar") {
     if (travado.current) return;
     if (acao === "propor" && (!data || data < hojeLocal())) { setErro("Escolha hoje ou uma data futura."); return; }
@@ -66,7 +68,8 @@ function FormularioColeta({ order, vendedora, aoAtualizar }: { order: PaymentOrd
       {!vendedora && <>
         {coleta.status === "approved" && (vigente || order.status === "failed" || (order.status === "expired" && reservaVigente)) && coleta.date >= hojeLocal() && <Button asChild className="h-auto min-h-10 whitespace-normal"><Link to={`/checkout/payment/${order.id}`}>Data aprovada · continuar para pagamento</Link></Button>}
         {order.status === "pending" && order.method === "pix" && order.pix && <Button asChild variant="outline"><Link to={`/checkout/pix/${order.id}`}>Acompanhar Pix deste pedido</Link></Button>}
-        {order.status === "pending" && order.method !== "pix" && <p className="text-sm">O pagamento está sendo processado. Aguarde a confirmação.</p>}
+        {order.status === "pending" && pixAsaas && <Button asChild variant="outline"><Link to={pixAsaas}>Acompanhar Pix do material</Link></Button>}
+        {order.status === "pending" && !pixAsaas && order.method !== "pix" && <p className="text-sm">O pagamento está sendo processado. Aguarde a confirmação.</p>}
         {coleta.status !== "approved" && <p className="text-sm">O pagamento fica disponível depois que a vendedora aprovar o dia.</p>}
         {vigente && !alterando && <Button variant="outline" disabled={busy} onClick={() => setAlterando(true)}>{coleta.status === "rejected" ? "Propor outra data" : "Alterar dia proposto"}</Button>}
         {vigente && alterando && <fieldset disabled={busy} className="space-y-3 rounded-xl border p-4"><Label htmlFor="nova-data-coleta">Nova data proposta para a coleta</Label><Input id="nova-data-coleta" type="date" min={hojeLocal()} value={data} onChange={e => { setData(e.target.value); chave.current = crypto.randomUUID(); }} /><p className="text-xs text-muted-foreground">A nova data precisa de aprovação. O prazo total para negociar a data é de até 24 horas desde o pedido, limitado ao fim do dia proposto.</p><div className="flex flex-wrap gap-2"><Button onClick={() => void executar("propor")}>Enviar nova data à vendedora</Button><Button variant="outline" onClick={() => setAlterando(false)}>Manter proposta atual</Button></div></fieldset>}

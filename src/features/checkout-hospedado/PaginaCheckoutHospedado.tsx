@@ -95,6 +95,7 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
   const [erroRedirect, definirErroRedirect] = useState("");
   const [escolha, escolher] = useState("aguardando"), [retornando, retornar] = useState(false);
   const r = f.revisao, e = f.estado, t = e?.tentativa;
+  const modoAsaas = !demo && modoCheckoutConectado() === "ASAAS_PIX_SANDBOX";
   const urlPedido = (status = false) => demo ? caminhoPedido(empresa, status) :
     `${raiz}/pedido/${encodeURIComponent(pedido)}${status ? "/status" : ""}`;
   const replay = t && f.intencao && r?.replay_permitido && ["sessao_criada", "indeterminado"].includes(t.situacao);
@@ -137,7 +138,8 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
     title={simulador ? "Checkout local simulado" : acompanhando ? "Acompanhe seu pagamento" : "Revise antes de continuar"}
     description={simulador ? (demo ? "Escolha o resultado fictício que o serviço deve apresentar no retorno." :
       "Retorne ao ZenWaste para consultar o estado da tentativa.") : "O valor do material e a recebedora são fornecidos pelo serviço."}
-    backTo={raiz} backLabel={demo ? "Escolher outro cenário de demonstração" : "Escolher outro pedido"}>
+    backTo={modoAsaas ? `/orders/${encodeURIComponent(pedido)}` : raiz}
+    backLabel={demo ? "Escolher outro cenário de demonstração" : modoAsaas ? "Voltar ao pedido" : "Escolher outro pedido"}>
     {demo ? <><AvisoDemo/><div className="mb-6 flex flex-wrap items-center justify-between gap-3"><Badge variant="secondary">Empresa {empresa} · fictícia</Badge>
       {!simulador && <label className="text-sm">Trocar empresa fictícia<select aria-label="Trocar empresa fictícia" className={select} value={empresa} onChange={event => nav(caminhoPedido(event.target.value, acompanhando))}><option value="A">Empresa A</option><option value="B">Empresa B</option></select></label>}</div>
     </> : <Badge className="mb-6" variant="outline">Ensaio conectado · ambiente {t?.modo === "ASAAS_PIX_SANDBOX" ? "Asaas sandbox · Pix" : "MOCK"}</Badge>}
