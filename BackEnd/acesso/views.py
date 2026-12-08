@@ -6,18 +6,12 @@ from empresas.models import Empresa
 from empresas.serializers import SerializadorEmpresa
 from empresas.servicos import autenticar_empresa
 from acesso.serializers import SerializadorAcesso, SerializadorRecuperacaoSenha
+from acesso.cadastro import CadastroPublico
 
 
 class VisaoAPICadastroEmpresa(VisaoAPIZenWaste):
     def post(self, requisicao):
-        serializador = SerializadorEmpresa(data={
-            "razao_social": requisicao.data.get("razaoSocial"),
-            "cnpj": requisicao.data.get("cnpj"),
-            "descricao_segmento": requisicao.data.get("segmento", ""),
-            "email": requisicao.data.get("email"),
-            "telefone_whatsapp": requisicao.data.get("telefone"),
-            "senha": requisicao.data.get("password"),
-        })
+        serializador = CadastroPublico(data=requisicao.data)
         serializador.is_valid(raise_exception=True)
         empresa = serializador.save()
 

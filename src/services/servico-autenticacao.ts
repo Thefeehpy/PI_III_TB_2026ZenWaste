@@ -10,6 +10,9 @@ function validarEmpresa(resposta: unknown): { user: EmpresaAutenticada } {
     throw new ErroApi("Não foi possível confirmar os dados da empresa. Tente novamente.", 200, { tipo: "resposta_invalida" });
   }
   const empresa = user as EmpresaAutenticada;
+  if ("usuarioId" in user && user.usuarioId !== null && (typeof user.usuarioId !== "string" || !/^\d+$/.test(user.usuarioId))) {
+    throw new ErroApi("Não foi possível confirmar o vínculo empresarial.", 200, { tipo: "resposta_invalida" });
+  }
   if (!empresa.id.trim() || !empresa.razaoSocial.trim() || !/^\d{14}$/.test(empresa.cnpj.replace(/\D/g, ""))) {
     throw new ErroApi("Não foi possível confirmar os dados da empresa. Tente novamente.", 200, { tipo: "resposta_invalida" });
   }

@@ -2,14 +2,12 @@ import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
-  Building2,
   Leaf,
   Loader2,
   Lock,
   Mail,
-  Truck,
-  UserCheck,
-  type LucideIcon,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -18,7 +16,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
-import { AvisoDemonstracao } from "@/components/AvisoDemonstracao";
 import { RecuperacaoSessao } from "@/components/RecuperacaoSessao";
 import { useEnvioFormulario } from "@/hooks/use-envio-formulario";
 import { useToast } from "@/hooks/use-toast";
@@ -26,69 +23,21 @@ import { destinoSessao } from "@/lib/rotas-autenticacao";
 import iconLogo from "@/assets/icone-logo.png";
 import logo from "@/assets/logo-zenwaste.png";
 
-type AccessProfile = "company" | "driver" | "client";
-
-const accessProfiles: Array<{
-  id: AccessProfile;
-  title: string;
-  description: string;
-  icon: LucideIcon;
-}> = [
-  {
-    id: "company",
-    title: "Empresa",
-    description: "Painel completo",
-    icon: Building2,
-  },
-  {
-    id: "driver",
-    title: "Transportadora",
-    description: "Cotações e fretes reais",
-    icon: Truck,
-  },
-  {
-    id: "client",
-    title: "Cliente",
-    description: "Demonstração de canhoto",
-    icon: UserCheck,
-  },
-];
-
-const profileRoutes: Record<Exclude<AccessProfile, "company">, string> = {
-  driver: "/carrier/dashboard",
-  client: "/delivery-signature/5842",
-};
-
-const profileButtonLabel: Record<AccessProfile, string> = {
-  company: "Entrar no painel",
-  driver: "Entrar como transportadora",
-  client: "Abrir demonstração do canhoto",
-};
-
 export default function Login() {
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [profile, setProfile] = useState<AccessProfile>(() => (location.state as { from?: string } | null)?.from === "/carrier/dashboard" ? "driver" : "company");
+  const [mostrarSenha, setMostrarSenha] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user, isAuthenticated, login, isLoading, sessionError, retrySession, logout } = useAuth();
-  const { pendente, executar } = useEnvioFormulario(profile);
+  const { pendente, executar } = useEnvioFormulario("login");
   const [erroFormulario, definirErroFormulario] = useState("");
 
   const redirectTo = destinoSessao(user, (location.state as { from?: string } | null)?.from);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (profile === "client") {
-      toast({
-        title: "Demonstração",
-        description: "Abrindo dados fictícios, sem autenticação ou operação real.",
-      });
-      navigate(profileRoutes[profile]);
-      return;
-    }
 
     definirErroFormulario("");
     const result = await executar((signal) => login(email, password, signal));
@@ -107,7 +56,7 @@ export default function Login() {
       title: "Login realizado",
       description: "Sua sessao foi restaurada e continuara ativa neste navegador.",
     });
-    navigate(profile === "driver" ? profileRoutes.driver : redirectTo, { replace: true });
+    navigate(destinoSessao(result.empresa ?? user, (location.state as { from?: string } | null)?.from), { replace: true });
   };
 
   if (isLoading && !pendente) {
@@ -115,7 +64,7 @@ export default function Login() {
   }
 
   if (isAuthenticated && !pendente) {
-    return <Navigate to={profile === "driver" ? profileRoutes.driver : redirectTo} replace />;
+    return <Navigate to={redirectTo} replace />;
   }
 
   return (
@@ -148,7 +97,7 @@ export default function Login() {
             <div>
               <CardTitle className="font-display text-3xl">Bem-vindo de volta</CardTitle>
               <CardDescription className="mt-2 text-sm">
-                Escolha seu perfil e entre no ambiente certo para continuar.
+                Entre com o e-mail e a senha da sua empresa.
               </CardDescription>
             </div>
           </CardHeader>
@@ -157,33 +106,6 @@ export default function Login() {
             {sessionError && <RecuperacaoSessao mensagem={sessionError} tentarNovamente={() => void retrySession()} sair={logout} />}
             <form onSubmit={handleSubmit} className="space-y-5">
               <fieldset disabled={pendente || isLoading} className="space-y-5" aria-busy={pendente}>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {accessProfiles.map((accessProfile) => {
-                  const Icon = accessProfile.icon;
-                  const isSelected = profile === accessProfile.id;
-
-                  return (
-                    <button
-                      key={accessProfile.id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      data-selected={isSelected}
-                      onClick={() => { setProfile(accessProfile.id); setPassword(""); definirErroFormulario(""); }}
-                      className="auth-profile-option rounded-2xl p-3 text-left"
-                    >
-                      <span className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <span className="block text-sm font-semibold text-foreground">{accessProfile.title}</span>
-                      <span className="mt-1 block text-xs leading-snug text-muted-foreground">
-                        {accessProfile.description}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {profile !== "client" ? <>
               <div className="space-y-2">
                 <Label htmlFor="email">E-mail</Label>
                 <div className="relative">
@@ -193,6 +115,7 @@ export default function Login() {
                     type="email"
                     placeholder="empresa@email.com"
                     className="h-12 rounded-2xl border-border/70 bg-background/70 pl-11 shadow-inner shadow-black/5 backdrop-blur focus-visible:ring-primary/40"
+                    autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
@@ -206,24 +129,25 @@ export default function Login() {
                   <Lock className="auth-field-icon absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2" />
                   <Input
                     id="password"
-                    type="password"
+                    type={mostrarSenha ? "text" : "password"}
                     placeholder="senha"
                     className="h-12 rounded-2xl border-border/70 bg-background/70 pl-11 shadow-inner shadow-black/5 backdrop-blur focus-visible:ring-primary/40"
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
+                  <button type="button" onClick={() => setMostrarSenha(!mostrarSenha)} aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"} aria-pressed={mostrarSenha} className="absolute right-4 top-1/2 -translate-y-1/2 rounded p-1 focus-visible:ring-2 focus-visible:ring-primary">{mostrarSenha ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                 </div>
               </div>
 
-              </> : <AvisoDemonstracao />}
               {erroFormulario && <p role="alert" className="text-sm text-destructive">{erroFormulario}</p>}
               <Button
                 type="submit"
                 disabled={pendente || isLoading}
                 className="auth-shimmer h-12 w-full rounded-2xl bg-gradient-to-r from-emerald-500 via-primary to-cyan-500 font-semibold text-white shadow-[0_18px_44px_rgba(16,185,129,0.26)] transition-transform hover:scale-[1.01]"
               >
-                {pendente ? "Entrando…" : profileButtonLabel[profile]}
+                {pendente ? "Entrando…" : "Entrar"}
                 {pendente ? <Loader2 className="ml-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRight className="ml-2 h-4 w-4" />}
               </Button>
               </fieldset>

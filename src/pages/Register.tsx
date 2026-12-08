@@ -9,7 +9,6 @@ import {
   Mail,
   Phone,
   Truck,
-  UserCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,7 +22,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useEnvioFormulario } from "@/hooks/use-envio-formulario";
-import { AvisoDemonstracao } from "@/components/AvisoDemonstracao";
 import { formatCNPJ, validateCNPJ } from "@/utils/cnpj";
 import { formatPhone } from "@/utils/input-masks";
 import iconLogo from "@/assets/icone-logo.png";
@@ -39,10 +37,11 @@ const segments = [
   "Textil",
   "Eletronico",
   "Farmaceutico",
+  "Transporte e Logística",
   "Outro",
 ];
 
-type AccessProfile = "company" | "driver" | "client";
+type AccessProfile = "company" | "driver";
 
 const accessProfiles: Array<{
   id: AccessProfile;
@@ -53,33 +52,17 @@ const accessProfiles: Array<{
   {
     id: "company",
     title: "Empresa",
-    description: "Cadastrar com CNPJ",
+    description: "Compra e venda de resíduos.",
     icon: Building2,
   },
   {
     id: "driver",
     title: "Transportadora",
-    description: "Acessar cotações e fretes",
+    description: "Cotações e fretes.",
     icon: Truck,
   },
-  {
-    id: "client",
-    title: "Cliente",
-    description: "Demonstração de canhoto",
-    icon: UserCheck,
-  },
+
 ];
-
-const profileRoutes: Record<Exclude<AccessProfile, "company">, string> = {
-  driver: "/login",
-  client: "/delivery-signature/5842",
-};
-
-const profileButtonLabel: Record<AccessProfile, string> = {
-  company: "Criar conta",
-  driver: "Ir ao login da transportadora",
-  client: "Abrir demonstração do canhoto",
-};
 
 export default function Register() {
   const navigate = useNavigate();
@@ -97,6 +80,7 @@ export default function Register() {
   });
   const [cnpjError, setCnpjError] = useState("");
   const [erroFormulario, definirErroFormulario] = useState("");
+  const [errosCampos, setErrosCampos] = useState<Record<string, string>>({});
   const { pendente, executar } = useEnvioFormulario(profile);
 
   const handleCnpjChange = (value: string) => {
@@ -113,16 +97,6 @@ export default function Register() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (profile === "driver") {
-      navigate(profileRoutes.driver, { state: { from: "/carrier/dashboard" } });
-      return;
-    }
-    if (profile === "client") {
-      toast({ title: "Demonstração", description: "Abrindo dados fictícios. Nenhuma conta foi criada." });
-      navigate(profileRoutes[profile]);
-      return;
-    }
-
     if (!validateCNPJ(form.cnpj)) {
       setCnpjError("CNPJ invalido. Apenas empresas podem se cadastrar.");
       return;
@@ -138,6 +112,7 @@ export default function Register() {
     }
 
     definirErroFormulario("");
+    setErrosCampos({});
     const result = await executar((signal) => register({
       razaoSocial: form.razaoSocial,
       cnpj: form.cnpj,
@@ -145,11 +120,14 @@ export default function Register() {
       email: form.email,
       telefone: form.telefone.replace(/\D/g, ""),
       password: form.password,
+      confirmPassword: form.confirmPassword,
+      tipoCadastro: profile === "driver" ? "transportadora" : "empresa",
     }, signal));
 
     if (!result || result.cancelled) return;
 
     if (!result.success) {
+      setErrosCampos(result.campos ?? {});
       definirErroFormulario(result.message || "Cadastro não concluído. Tente novamente.");
       toast({
         title: "Cadastro nao concluido",
@@ -195,13 +173,12 @@ export default function Register() {
             </div>
             <div>
               <CardTitle className="font-display text-3xl">
-                {profile === "company" ? "Cadastro empresarial" : profile === "driver" ? "Acesso da transportadora" : "Explorar demonstração"}
+                {profile === "company" ? "Cadastro empresarial" : "Cadastro de transportadora"}
               </CardTitle>
               <CardDescription className="mt-2 text-sm">
-                {profile === "company"
-                  ? "Informe os dados da empresa para liberar o painel."
-                  : profile === "driver" ? "Acesse as oportunidades e propostas da sua empresa com autenticação."
-                    : "Explore dados fictícios sem criar conta ou informar credenciais."}
+                {profile === "driver"
+                  ? "Cadastre sua transportadora para acessar oportunidades, enviar cotações e acompanhar fretes."
+                  : "Informe os dados da empresa para criar seu acesso comercial."}
               </CardDescription>
             </div>
           </CardHeader>
@@ -209,7 +186,7 @@ export default function Register() {
           <CardContent className="relative z-10">
             <form onSubmit={handleSubmit} className="space-y-5">
               <fieldset disabled={pendente} className="space-y-5" aria-busy={pendente}>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {accessProfiles.map((accessProfile) => {
                   const Icon = accessProfile.icon;
                   const isSelected = profile === accessProfile.id;
@@ -224,7 +201,10 @@ export default function Register() {
                         setProfile(accessProfile.id);
                         setCnpjError("");
                         definirErroFormulario("");
-                        setForm((atual) => ({ ...atual, password: "", confirmPassword: "" }));
+                        setErrosCampos({});
+                        setForm((atual) => ({ ...atual,
+                          segmento: accessProfile.id === "driver" && !atual.segmento ? "Transporte e Logística" : atual.segmento,
+                          password: "", confirmPassword: "" }));
                       }}
                       className="auth-profile-option rounded-2xl p-3 text-left"
                     >
@@ -240,7 +220,7 @@ export default function Register() {
                 })}
               </div>
 
-              {profile === "company" ? (
+              <>
                 <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
                   <div className="space-y-2">
                     <Label htmlFor="razao">Razao Social</Label>
@@ -248,6 +228,8 @@ export default function Register() {
                       <Building2 className="auth-field-icon absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2" />
                       <Input
                         id="razao"
+                      aria-invalid={Boolean(errosCampos.razaoSocial)}
+                      aria-describedby={errosCampos.razaoSocial ? "erro-razao" : undefined}
                         placeholder="Razao Social da Empresa"
                         className="h-12 rounded-2xl border-border/70 bg-background/70 pl-11 shadow-inner shadow-black/5 backdrop-blur focus-visible:ring-primary/40"
                         value={form.razaoSocial}
@@ -255,12 +237,15 @@ export default function Register() {
                         required
                       />
                     </div>
+                    {errosCampos.razaoSocial && <p id="erro-razao" className="text-sm text-destructive">{errosCampos.razaoSocial}</p>}
                   </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="cnpj">CNPJ</Label>
                     <MaskedInput
                       id="cnpj"
+                      aria-invalid={Boolean(errosCampos.cnpj)}
+                      aria-describedby={errosCampos.cnpj ? "erro-cnpj" : undefined}
                       inputMode="numeric"
                       maxLength={18}
                       placeholder="00.000.000/0000-00"
@@ -270,16 +255,18 @@ export default function Register() {
                       onValueChange={handleCnpjChange}
                       required
                     />
+
+                    {errosCampos.cnpj && <p id="erro-cnpj" className="text-sm text-destructive">{errosCampos.cnpj}</p>}
                     {cnpjError && <p className="text-sm text-destructive">{cnpjError}</p>}
                   </div>
 
                   <div className="space-y-2 lg:col-span-2">
-                    <Label>Segmento de Atuacao</Label>
+                    <Label htmlFor="segmento">Segmento de Atuacao</Label>
                     <Select
                       value={form.segmento}
                       onValueChange={(value) => setForm({ ...form, segmento: value })}
                     >
-                      <SelectTrigger className="h-12 rounded-2xl border-border/70 bg-background/70 shadow-inner shadow-black/5 backdrop-blur focus:ring-primary/40">
+                      <SelectTrigger id="segmento" className="h-12 rounded-2xl border-border/70 bg-background/70 shadow-inner shadow-black/5 backdrop-blur focus:ring-primary/40">
                         <SelectValue placeholder="Selecione o segmento" />
                       </SelectTrigger>
                       <SelectContent>
@@ -292,9 +279,9 @@ export default function Register() {
                     </Select>
                   </div>
                 </div>
-              ) : profile === "driver" ? <p className="text-sm text-muted-foreground">Entre com a conta da sua empresa. O perfil de transportadora precisa estar habilitado pela administração.</p> : <AvisoDemonstracao />}
+              </>
 
-              {profile === "company" && <>
+              <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="email">E-mail</Label>
@@ -302,14 +289,17 @@ export default function Register() {
                     <Mail className="auth-field-icon absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2" />
                     <Input
                       id="email"
+                      aria-invalid={Boolean(errosCampos.email)}
+                      aria-describedby={errosCampos.email ? "erro-email" : undefined}
                       type="email"
-                      placeholder={profile === "company" ? "contato@empresa.com" : "seu@email.com"}
+                      placeholder="contato@empresa.com"
                       className="h-12 rounded-2xl border-border/70 bg-background/70 pl-11 shadow-inner shadow-black/5 backdrop-blur focus-visible:ring-primary/40"
                       value={form.email}
                       onChange={(e) => setForm({ ...form, email: e.target.value })}
                       required
                     />
                   </div>
+                    {errosCampos.email && <p id="erro-email" className="text-sm text-destructive">{errosCampos.email}</p>}
                 </div>
 
                 <div className="space-y-2">
@@ -318,6 +308,8 @@ export default function Register() {
                     <Phone className="auth-field-icon absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2" />
                     <MaskedInput
                       id="tel"
+                      aria-invalid={Boolean(errosCampos.telefone)}
+                      aria-describedby={errosCampos.telefone ? "erro-tel" : undefined}
                       type="tel"
                       autoComplete="tel-national"
                       maxLength={15}
@@ -329,6 +321,7 @@ export default function Register() {
                       required
                     />
                   </div>
+                    {errosCampos.telefone && <p id="erro-tel" className="text-sm text-destructive">{errosCampos.telefone}</p>}
                 </div>
               </div>
 
@@ -339,7 +332,11 @@ export default function Register() {
                     <Lock className="auth-field-icon absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2" />
                     <Input
                       id="pass"
+                      aria-invalid={Boolean(errosCampos.password)}
+                      aria-describedby={errosCampos.password ? "erro-pass" : undefined}
                       type="password"
+                      autoComplete="new-password"
+                      minLength={8}
                       placeholder="senha"
                       className="h-12 rounded-2xl border-border/70 bg-background/70 pl-11 shadow-inner shadow-black/5 backdrop-blur focus-visible:ring-primary/40"
                       value={form.password}
@@ -347,6 +344,7 @@ export default function Register() {
                       required
                     />
                   </div>
+                    {errosCampos.password && <p id="erro-pass" className="text-sm text-destructive">{errosCampos.password}</p>}
                 </div>
 
                 <div className="space-y-2">
@@ -355,7 +353,11 @@ export default function Register() {
                     <Lock className="auth-field-icon absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2" />
                     <Input
                       id="confirm"
+                      aria-invalid={Boolean(errosCampos.confirmPassword)}
+                      aria-describedby={errosCampos.confirmPassword ? "erro-confirm" : undefined}
                       type="password"
+                      autoComplete="new-password"
+                      minLength={8}
                       placeholder="senha"
                       className="h-12 rounded-2xl border-border/70 bg-background/70 pl-11 shadow-inner shadow-black/5 backdrop-blur focus-visible:ring-primary/40"
                       value={form.confirmPassword}
@@ -363,17 +365,18 @@ export default function Register() {
                       required
                     />
                   </div>
+                    {errosCampos.confirmPassword && <p id="erro-confirm" className="text-sm text-destructive">{errosCampos.confirmPassword}</p>}
                 </div>
               </div>
 
-              </>}
+              </>
               {erroFormulario && <p role="alert" className="text-sm text-destructive">{erroFormulario}</p>}
               <Button
                 type="submit"
                 disabled={pendente}
                 className="auth-shimmer h-12 w-full rounded-2xl bg-gradient-to-r from-emerald-500 via-primary to-cyan-500 font-semibold text-white shadow-[0_18px_44px_rgba(16,185,129,0.26)] transition-transform hover:scale-[1.01]"
               >
-                {pendente ? "Criando conta…" : profileButtonLabel[profile]}
+                {pendente ? "Criando conta…" : profile === "driver" ? "Criar conta da transportadora" : "Criar conta"}
                 {pendente ? <Loader2 className="ml-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRight className="ml-2 h-4 w-4" />}
               </Button>
               </fieldset>
