@@ -22,8 +22,7 @@ export default function PaginaMTR() {
 }
 
 function EntradaMTR({ empresaId, empresaNome }: { empresaId: string; empresaNome: string }) {
-  const [legado, setLegado] = useState(false);
-  return legado ? <><div className="px-4 pt-4"><Button variant="outline" onClick={() => setLegado(false)}>Voltar aos manifestos de homologação</Button></div><JornadaMTR /></> : <PainelMTROperacional empresaId={empresaId} empresaNome={empresaNome} abrirLegado={() => setLegado(true)} />;
+  return <PainelMTROperacional empresaId={empresaId} empresaNome={empresaNome} />;
 }
 
 export function JornadaMTR() {

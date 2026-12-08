@@ -35,12 +35,12 @@ export function FilaMTR({ reload, bloqueado, abrir, excluir }: {
   return <>
     <Tabs value={consulta.secao} onValueChange={trocar} className="space-y-4">
       <TabsList aria-label="Organização dos MTRs" className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl p-1">
-        {([["cargas", "Cargas pendentes", contagens ? contagens.aguardando_emissao + contagens.aguardando_pagamento : null], ["rascunhos", "Rascunhos", contagens?.rascunhos], ["historico", "Histórico", contagens?.historico]] as const).map(([id, nome, total]) =>
+        {([["cargas", "Cargas pendentes", contagens ? contagens.aguardando_emissao + contagens.aguardando_pagamento : null], ["rascunhos", "A enviar", contagens?.rascunhos], ["historico", "Histórico", contagens?.historico]] as const).map(([id, nome, total]) =>
           <TabsTrigger key={id} disabled={bloqueado} value={id} className="h-auto min-h-11 whitespace-normal rounded-lg px-2 py-2">{nome}{total != null && <span aria-label={`${total} registros`} className="ml-2 text-xs opacity-70">{total}</span>}</TabsTrigger>)}
       </TabsList>
       <TabsContent value={consulta.secao}>
         <Card className="rounded-2xl"><CardHeader className="gap-3"><div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-xl">{consulta.secao === "cargas" ? "Cargas para preparar o MTR" : consulta.secao === "rascunhos" ? "Rascunhos de teste" : "Histórico de MTRs"}</CardTitle>
+          <CardTitle className="text-xl">{consulta.secao === "cargas" ? "Cargas para preparar o MTR" : consulta.secao === "rascunhos" ? "MTRs a enviar à homologação" : "Histórico de MTRs"}</CardTitle>
           <Button variant="outline" disabled={carregando || bloqueado} onClick={() => setRetry(v => v + 1)}>Atualizar lista</Button>
         </div>
         {consulta.secao === "cargas" && contagens && <p className="text-sm text-muted-foreground">{contagens.aguardando_pagamento} aguardando pagamento · {contagens.aguardando_emissao} aguardando emissão</p>}
@@ -62,7 +62,7 @@ export function FilaMTR({ reload, bloqueado, abrir, excluir }: {
         </form></CardHeader><CardContent className="space-y-3">
           {carregando && <p role="status" className="text-sm text-muted-foreground">Carregando manifestos…</p>}
           {erro && <p role="alert" className="text-sm text-destructive">{erro} <Button variant="outline" onClick={() => { setConsulta(c => c.pagina > 1 ? { ...c, pagina: 1 } : c); setRetry(v => v + 1); }}>Tentar novamente</Button></p>}
-          {lista?.resultados.length === 0 && <div className="space-y-3 rounded-xl bg-muted/40 p-5"><p className="font-medium">{(consulta.busca || consulta.operacao || consulta.situacao || consulta.de || consulta.ate) ? "Nenhum MTR encontrado pelos filtros." : consulta.secao === "cargas" ? "Nenhuma carga aguardando MTR." : consulta.secao === "rascunhos" ? "Nenhum rascunho de teste." : "Nenhum MTR no histórico."}</p>
+          {lista?.resultados.length === 0 && <div className="space-y-3 rounded-xl bg-muted/40 p-5"><p className="font-medium">{(consulta.busca || consulta.operacao || consulta.situacao || consulta.de || consulta.ate) ? "Nenhum MTR encontrado pelos filtros." : consulta.secao === "cargas" ? "Nenhuma carga aguardando MTR." : consulta.secao === "rascunhos" ? "Nenhum MTR aguardando preparação para envio." : "Nenhum MTR no histórico."}</p>
             {consulta.secao === "cargas" && !consulta.busca && <><p className="text-sm text-muted-foreground">Os pedidos aparecem após a escolha do frete pela compradora.</p><a href="/dashboard/freight-audit" className="inline-flex text-sm font-medium text-primary underline underline-offset-4">Acompanhar pedidos e fretes</a></>}
           </div>}
           {lista?.resultados.map(item => <article key={item.id} className="flex flex-col gap-4 rounded-xl border p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">

@@ -23,7 +23,7 @@ def exigir_ausencia_resultado_pendente(empresa):
 
 def criar(empresa, dados):
     s.checar_campos(dados, {'tipo', 'finalidade'})
-    finalidade = dados.get('finalidade', 'SIMULACAO_LOCAL')
+    finalidade = dados.get('finalidade', 'ENVIO_SIGOR_HML')
     if finalidade not in {'SIMULACAO_LOCAL', 'ENVIO_SIGOR_HML'}:
         raise s.ErroMTR('FINALIDADE_INVALIDA', 'Escolha simulação local ou envio ao SIGOR de homologação.', 400)
     exigir_ausencia_resultado_pendente(empresa)

@@ -32,7 +32,13 @@ class CriacaoEnvioHMLTeste(TransactionTestCase):
         self.assertFalse(DespachoSIGOR.objects.exists())
         rede.assert_not_called()
 
-    def test_criacao_sem_finalidade_mantem_simulacao_para_clientes_antigos(self):
+    def test_criacao_sem_finalidade_segue_para_envio_hml(self):
+        x = self.post('rascunhos/', {'tipo': 'HOMOLOGACAO_INDEPENDENTE'})
+        self.assertEqual(x.status_code, 201)
+        self.assertFalse(x.data['contexto']['dados_simulados'])
+        self.assertIsNone(x.data['despacho'])
+
+    def test_simulacao_legada_exige_finalidade_explicita(self):
         self.assertTrue(self.criar()['contexto']['dados_simulados'])
 
     def test_repeticao_da_chave_nao_cria_dois_rascunhos(self):

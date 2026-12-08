@@ -60,7 +60,7 @@ def _resumo(r):
         "situacao": "rascunho" if pode_excluir else "processado",
         "processamento": d.estado if d else r.estado,
         **({"homologacao_ensaio": True} if ensaio_homologacao(r) and not (d and d.simulado) else {}),
-        "simulado": bool(d and d.simulado), "emissao_oficial": bool(d and not d.simulado and d.estado == "CONFIRMADA"),
+        "simulado": bool(r.contexto.get('dados_simulados') or d and d.simulado), "emissao_oficial": bool(d and not d.simulado and d.estado == "CONFIRMADA"),
         "pode_excluir": pode_excluir,
         "atualizado_em": r.atualizado_em.isoformat(),
     }
@@ -95,8 +95,10 @@ def _filtrar(q, dados):
 def consultar(empresa, dados):
     cargas = cargas_pendentes(empresa)
     todos = rascunhos(empresa)
-    iniciais = todos.filter(condicao_rascunho())
-    historico = todos.exclude(condicao_rascunho()).exclude(frete_id__in=cargas.values("pk"))
+    iniciais = todos.filter(condicao_rascunho()).filter(
+        Q(contexto__dados_simulados=False) | ~Q(contexto__has_key='dados_simulados')
+    ).exclude(despachosigor__simulado=True)
+    historico = todos.exclude(pk__in=iniciais.values('pk')).exclude(frete_id__in=cargas.values("pk"))
     contagens = {"aguardando_pagamento": cargas.exclude(pedido__situacao="paid").count(),
                  "aguardando_emissao": cargas.filter(pedido__situacao="paid").count(),
                  "rascunhos": iniciais.count(), "historico": historico.count()}

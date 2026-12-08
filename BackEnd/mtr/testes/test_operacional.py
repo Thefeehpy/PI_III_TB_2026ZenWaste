@@ -40,7 +40,7 @@ class ProdutoMTR05(TransactionTestCase):
         return (client or self.api).post('/api/mtr/'+path,data,format='json',HTTP_IDEMPOTENCY_KEY=str(key or uuid4()),**({'HTTP_X_MTR_ACTOR_TOKEN':self.actor} if actor else {}))
 
     def criar(self):
-        x=self.post('rascunhos/',{'tipo':'HOMOLOGACAO_INDEPENDENTE'});self.assertEqual(x.status_code,201,x.data);return x.data
+        x=self.post('rascunhos/',{'tipo':'HOMOLOGACAO_INDEPENDENTE','finalidade':'SIMULACAO_LOCAL'});self.assertEqual(x.status_code,201,x.data);return x.data
 
     def entrada(self,r,real=False):
         dados={**r['dados'],**{p+'_unidade':'99001' for p in ['gerador','transportador','destinador']},

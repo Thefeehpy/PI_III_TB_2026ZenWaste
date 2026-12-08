@@ -1,4 +1,4 @@
-import { cleanup,fireEvent,render,screen } from "@testing-library/react";
+import { cleanup,render,screen } from "@testing-library/react";
 import { afterEach,expect,it,vi } from "vitest";
 import { PainelMTROperacional } from "./PainelMTROperacional";
 import { lerPreparacaoControlada,operacionalMTR } from "./operacional-api";
@@ -22,15 +22,14 @@ it("não aceita uma aprovação ou liberação implícita na projeção",()=>{
   expect(()=>lerPreparacaoControlada({...candidato,emissao_real_habilitada:true})).toThrow();
 });
 
-it("exibe proposta do servidor e bloqueia criação enquanto CNPJ/representação estão pendentes",async()=>{
+it("nao oferece preparacao local nem cenario assistido pela interface",async()=>{
   vi.spyOn(operacionalMTR,"painel").mockResolvedValue({ resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } });
   vi.spyOn(operacionalMTR,"catalogos").mockResolvedValue({residuos:[]} as never);
-  vi.spyOn(operacionalMTR,"preparacao").mockResolvedValue(lerPreparacaoControlada(candidato));
-  const criar=vi.spyOn(operacionalMTR,"criarCandidato");
-  render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
-  fireEvent.click(screen.getByText("Ferramentas de homologação e testes"));
-  fireEvent.click(screen.getByRole("button",{name:"Revisar cenário proposto"}));
-  expect(await screen.findByText(/Confirmar o CNPJ completo de 14 dígitos/)).toBeInTheDocument();
-  expect(screen.getByRole("button",{name:"Criar rascunho candidato"})).toBeDisabled();
-  expect(screen.getByText(/5.5 toneladas/)).toBeInTheDocument();expect(criar).not.toHaveBeenCalled();
+  const legado=vi.fn();
+  const proposta=vi.spyOn(operacionalMTR,"preparacao");
+  render(<PainelMTROperacional empresaId="1" abrirLegado={legado} />);
+  expect(await screen.findByRole("button",{name:"Novo MTR para enviar ao SIGOR"})).toBeEnabled();
+  expect(screen.queryByText(/Ferramentas de homologa/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Revisar cen/)).not.toBeInTheDocument();
+  expect(proposta).not.toHaveBeenCalled();expect(legado).not.toHaveBeenCalled();
 });

@@ -11,7 +11,7 @@ import { BaixaAmbiental } from "./BaixaAmbiental";
 import * as http from "@/services/cliente-http";
 import type { FreteDetalheDTO } from "@/features/auditoria-fretes/tipos-api";
 
-const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO", frete_id: null, empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa FICTÍCIA" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-11-16T12:00:00Z", dados: { gerador_cnpj: "00000000000001" }, contexto: { dados_simulados: true, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false }, revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Documento não recuperado." }, emissao_real_habilitada: false };
+const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO", frete_id: null, empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa FICTÍCIA" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-11-16T12:00:00Z", dados: { gerador_cnpj: "00000000000001" }, contexto: { dados_simulados: false, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false }, revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Documento não recuperado." }, emissao_real_habilitada: false };
 const despacho = { id: "d1", referencia: "ZWM2-REFERENCIA-DE-TESTE", estado: "CONFIRMADA", simulado: true, tentativas: 1, numero_oficial: null, emissao_oficial: false, emissao_real_habilitada: false, resultado: { codigo: "API10_CONFIRMADA" }, historico: [] };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
 
@@ -135,13 +135,11 @@ describe("Tela operacional com cliente simulado", () => {
     vi.spyOn(operacionalMTR, "painel").mockResolvedValue({ resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } });
     vi.spyOn(operacionalMTR, "catalogos").mockResolvedValue({ residuos: [] } as never);
   }
-  function abrirFerramentas() { fireEvent.click(screen.getByText("Ferramentas de homologação e testes")); }
   async function abrirDados() {
     leituras();
-    vi.spyOn(operacionalMTR, "criar").mockResolvedValue(lerManifestoOperacional(raw));
+    vi.spyOn(operacionalMTR, "criarParaEnvio").mockResolvedValue(lerManifestoOperacional(raw));
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
-    abrirFerramentas();
-    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de simulação local" }));
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     await screen.findByText(/cadastro da empresa autenticada/);
   }
@@ -212,29 +210,26 @@ describe("Tela operacional com cliente simulado", () => {
     expect(screen.getByText("1. Pedido pago")).not.toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Jornada do manifesto" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Acompanhar pedidos e fretes" })).toHaveAttribute("href", "/dashboard/freight-audit");
-    expect(screen.getByText("Novo MTR de simulação local")).not.toBeVisible();
+    expect(screen.queryByText("Novo MTR de simulação local")).not.toBeInTheDocument();
     expect(screen.queryByText(/chave Q2/)).not.toBeInTheDocument();
   });
   it("cria pelo endpoint existente e mostra origem empresarial sem exigir frete", async () => {
-    leituras(); const criar = vi.spyOn(operacionalMTR, "criar").mockResolvedValue(lerManifestoOperacional(raw));
+    leituras(); const criar = vi.spyOn(operacionalMTR, "criarParaEnvio").mockResolvedValue(lerManifestoOperacional(raw));
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
-    abrirFerramentas();
-    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de simulação local" }));
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     expect(await screen.findByText(/cadastro da empresa autenticada/)).toBeInTheDocument();
     expect(criar).toHaveBeenCalledOnce(); expect(screen.getByText(/mesma empresa\/unidade/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Senha SIGOR")).not.toBeInTheDocument();
   });
   it("resultado incerto fica bloqueado mesmo apos remount e 404 do recibo", async () => {
-    leituras(); const criar = vi.spyOn(operacionalMTR, "criar").mockRejectedValue(new ErroApi("rede", 0));
+    leituras(); const criar = vi.spyOn(operacionalMTR, "criarParaEnvio").mockRejectedValue(new ErroApi("rede", 0));
     vi.spyOn(operacionalMTR, "recibo").mockRejectedValue(new ErroApi("não localizado", 404));
     const mounted = render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
-    abrirFerramentas();
-    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de simulação local" }));
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
     expect(await screen.findByText(/Resultado incerto/)).toBeInTheDocument();
     mounted.unmount(); render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
-    abrirFerramentas();
-    expect(screen.getByRole("button", { name: "Novo MTR de simulação local" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Consultar comando original" }));
     expect(await screen.findByText(/Ausência de recibo não libera/)).toBeInTheDocument();
     expect(criar).toHaveBeenCalledOnce();
@@ -257,16 +252,34 @@ describe("Tela operacional com cliente simulado", () => {
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
-    expect(screen.getByLabelText("Natureza dos dados")).toHaveValue("operador");
+    expect(screen.queryByLabelText("Natureza dos dados")).not.toBeInTheDocument();
     expect(criar).toHaveBeenCalledOnce();
     expect(local).not.toHaveBeenCalled();
+  });
+  it("registro local anterior é somente consulta e inicia um novo fluxo HML sem converter a tentativa", async () => {
+    leituras();
+    const original = location.href;
+    const simular = vi.spyOn(operacionalMTR, "simular");
+    const criar = vi.spyOn(operacionalMTR, "criarParaEnvio").mockResolvedValue(lerManifestoOperacional(raw));
+    vi.spyOn(operacionalMTR, "obter").mockResolvedValue(lerManifestoOperacional({ ...raw,
+      contexto: { ...raw.contexto, dados_simulados: true }, despacho }));
+    history.replaceState({}, "", "?rascunho=r1");
+    try {
+      render(<PainelMTROperacional empresaId="1" />);
+      expect(await screen.findByText("Registro anterior · sem envio ao SIGOR")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Enviar ao SIGOR de homologação" })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Natureza dos dados")).not.toBeInTheDocument();
+      expect(screen.queryByText("Preencher exemplo fictício")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Preparar MTR para homologação" }));
+      expect(await screen.findByRole("button", { name: "Continuar para dados ambientais" })).toBeInTheDocument();
+      expect(criar).toHaveBeenCalledOnce(); expect(simular).not.toHaveBeenCalled();
+    } finally { history.replaceState({}, "", original); }
   });
   it("mantem pendencia isolada por empresa", async () => {
     leituras(); sessionStorage.setItem("zenwaste.mtr.pendente.2", JSON.stringify({ chave: "outra", tipo: "criar", rascunhoId: null }));
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
-    abrirFerramentas();
     await waitFor(() => expect(operacionalMTR.painel).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: "Novo MTR de simulação local" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" })).not.toBeDisabled();
     expect(screen.queryByText(/outra/)).not.toBeInTheDocument();
   });
 });

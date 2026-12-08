@@ -15,13 +15,19 @@ export function EnvioSIGORHML({ r, pessoa, bloqueado, executar, atualizar, falha
   const [refresh, setRefresh] = useState(0);
   const [confirmado, setConfirmado] = useState(false);
   const [consultando, setConsultando] = useState(false);
+  const historicoLocal = r.contexto.dados_simulados || !!r.despacho?.simulado;
   useEffect(() => {
     const c = new AbortController(); setEstado(null); setErro(""); setConfirmado(false);
+    if (historicoLocal) return () => c.abort();
     void envioHML.estado(r.id, c.signal).then(v => { if (!c.signal.aborted) setEstado(v); })
       .catch(() => { if (!c.signal.aborted) setErro("Não foi possível consultar as pendências do envio. Atualize antes de continuar."); });
     return () => c.abort();
-  }, [r.id, r.versao, r.despacho?.estado, r.despacho?.id, pessoa?.token, refresh]);
+  }, [r.id, r.versao, r.despacho?.estado, r.despacho?.id, pessoa?.token, refresh, historicoLocal]);
   const ocupado = bloqueado || consultando;
+  if (historicoLocal) return <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+    <p className="text-sm">O envio local foi descontinuado nesta tela. Prepare um MTR de homologação com dados conferidos para transmitir ao SIGOR.</p>
+    {!r.frete_id && iniciarHomologacao ? <Button disabled={ocupado} onClick={iniciarHomologacao}>Preparar MTR para homologação</Button> : <p className="text-sm">Confira a operação vinculada ao frete para preparar o MTR correspondente, sem criar uma operação independente.</p>}
+  </div>;
   const concluido = r.despacho && !r.despacho.simulado && ["CONFIRMADA", "REJEITADA"].includes(r.despacho.estado);
   return <section aria-labelledby="envio-sigor-hml" className="space-y-4 border-t pt-5">
     <div><h3 id="envio-sigor-hml" className="text-lg font-semibold">Enviar ao SIGOR de homologação</h3>
@@ -29,10 +35,6 @@ export function EnvioSIGORHML({ r, pessoa, bloqueado, executar, atualizar, falha
     {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
     {!estado && !erro && <p className="text-sm text-muted-foreground">Conferindo conexão e pendências…</p>}
     {!concluido && !!estado?.pendencias.length && <ul className="list-disc space-y-1 pl-5 text-sm">{estado.pendencias.map(p => <li key={p}>{p}</li>)}</ul>}
-    {!r.frete_id && (r.contexto.dados_simulados || r.despacho?.simulado) && iniciarHomologacao && <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-4">
-      <p className="text-sm">Este resultado pertence à simulação local. Inicie um novo rascunho para envio ao SIGOR, preencha os dados de homologação e aprove uma nova revisão. O histórico desta simulação será preservado.</p>
-      <Button disabled={ocupado} onClick={iniciarHomologacao}>Novo MTR para enviar ao SIGOR</Button>
-    </div>}
     {estado?.habilitado && <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm">
       <p>Resíduo: <strong>{String(r.dados.resCodigoIbama || "")}</strong> · Quantidade: <strong>{String(r.dados.marQuantidade || "")}</strong></p>
       <p>Unidades: geradora {String(r.dados.gerador_unidade || "")} · transportadora {String(r.dados.transportador_unidade || "")} · destinadora {String(r.dados.destinador_unidade || "")}</p>

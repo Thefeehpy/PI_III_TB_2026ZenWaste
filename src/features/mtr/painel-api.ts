@@ -29,7 +29,7 @@ export function rotuloItemMTR(item: ItemPainelMTR): string {
   }
   if (item.emissao_oficial) return "MTR emitido";
   if (item.simulado && item.processamento === "CONFIRMADA") return "Simulação concluída";
-  return ({ RASCUNHO: "Rascunho", APROVADO: "Revisão aprovada", PREPARADA: item.simulado ? "Simulação preparada" : "Aguardando autorização",
+  return ({ RASCUNHO: item.simulado ? "Teste anterior · sem envio" : "Em preparação para envio", APROVADO: "Revisão aprovada", PREPARADA: item.simulado ? "Simulação preparada" : "Aguardando autorização",
     EM_DESPACHO: "Em processamento", INDETERMINADA: "Resultado incerto", REJEITADA: item.simulado ? "Simulação rejeitada" : "Emissão rejeitada" } as Record<string, string>)[item.processamento] || "Em acompanhamento";
 }
 export async function consultarPainelMTR(consulta: ConsultaPainelMTR, signal?: AbortSignal): Promise<PainelMTR> {

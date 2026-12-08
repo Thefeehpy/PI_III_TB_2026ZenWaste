@@ -62,7 +62,7 @@ it("envia período, operação e situação ao servidor antes da paginação", a
 
 it("exige confirmação para excluir apenas o rascunho permitido pelo servidor", async () => {
   const { excluir } = renderFila();
-  await screen.findByText("Pedido pago"); trocar("Rascunhos");
+  await screen.findByText("Pedido pago"); trocar("A enviar");
   fireEvent.click(await screen.findByRole("button", { name: "Excluir rascunho Rascunho de teste" }));
   let modal = within(screen.getByRole("dialog"));
   expect(modal.getByText(/histórico ficará preservado/)).toBeVisible();
@@ -85,7 +85,7 @@ it("consulta a seção e página no servidor e reinicia a busca ao mudar de aba"
 it("ignora a resposta da aba anterior quando chega atrasada", async () => {
   let concluir: (v: PainelMTR) => void;
   vi.mocked(api.painel).mockImplementationOnce(() => new Promise(r => { concluir = r; }));
-  renderFila(); trocar("Rascunhos");
+  renderFila(); trocar("A enviar");
   await screen.findByRole("button", { name: "Excluir rascunho Rascunho de teste" });
   await act(async () => concluir(lista([carga, pagamento])));
   expect(screen.queryByText("Pedido pago")).not.toBeInTheDocument();
@@ -113,14 +113,14 @@ it("recupera exclusão incerta pelo recibo sem repetir comando nem buscar o rasc
   const obter = vi.spyOn(api, "obter");
   vi.spyOn(api, "recibo").mockImplementation(async () => { excluido = true; return { id: rascunho.id, excluido: true }; });
   render(<MemoryRouter><PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} /></MemoryRouter>);
-  await screen.findByText("Nenhuma carga aguardando MTR."); trocar("Rascunhos");
+  await screen.findByText("Nenhuma carga aguardando MTR."); trocar("A enviar");
   fireEvent.click(await screen.findByRole("button", { name: "Excluir rascunho Rascunho de teste" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Excluir rascunho" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Resultado incerto");
   expect(JSON.parse(sessionStorage.getItem("zenwaste.mtr.pendente.1")!).rascunhoId).toBe(rascunho.id);
   fireEvent.click(screen.getByRole("button", { name: "Consultar comando original" }));
   expect(await screen.findByText("Resposta recuperada do servidor sem repetir o comando.")).toBeVisible();
-  expect(await screen.findByText("Nenhum rascunho de teste.")).toBeVisible();
+  expect(await screen.findByText("Nenhum MTR aguardando preparação para envio.")).toBeVisible();
   expect(excluir).toHaveBeenCalledOnce(); expect(obter).not.toHaveBeenCalled();
   expect(sessionStorage.getItem("zenwaste.mtr.pendente.1")).toBeNull();
 });

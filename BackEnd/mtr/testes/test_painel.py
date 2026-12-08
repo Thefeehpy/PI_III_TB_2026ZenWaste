@@ -28,6 +28,18 @@ class PainelEExclusaoMTR(CenarioFretes, TestCase):
         self.assertEqual(r.status_code, 201, r.data)
         return RascunhoMTR.objects.get(pk=r.data["id"])
 
+    def test_simulacao_anterior_fica_no_historico_e_nao_na_fila_a_enviar(self):
+        atual = self.independente()
+        anterior = self.cliente(self.vendedora).post('/api/mtr/rascunhos/',
+            {'tipo': 'HOMOLOGACAO_INDEPENDENTE', 'finalidade': 'SIMULACAO_LOCAL'}, format='json',
+            HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+        self.assertEqual(anterior.status_code, 201, anterior.data)
+        fila = self.painel('rascunhos')
+        self.assertEqual([x['id'] for x in fila['resultados']], [str(atual.pk)])
+        historia = self.painel('historico')
+        self.assertEqual([x['id'] for x in historia['resultados']], [anterior.data['id']])
+        self.assertTrue(historia['resultados'][0]['simulado'])
+
     def excluir(self, r, empresa=None, versao=None, chave=None):
         return self.cliente(empresa or self.vendedora).post(f"/api/mtr/rascunhos/{r.pk}/excluir/", {"versao": versao if versao is not None else r.versao},
             format="json", HTTP_IDEMPOTENCY_KEY=chave or str(uuid4()))

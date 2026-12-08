@@ -103,12 +103,12 @@ it("oferece novo rascunho após simulação sem converter nem reenviar a intenç
     despacho: { ...raw.despacho, envio_interface_hml: undefined, simulado: true, estado: "CONFIRMADA", tentativas: 1 } });
   const criar = vi.fn();
   render(<EnvioSIGORHML {...p} iniciarHomologacao={criar} />);
-  await screen.findByText("Este rascunho usa dados de simulação local.");
-  expect(screen.getByText(/histórico desta simulação será preservado/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
+  expect(envioHML.estado).not.toHaveBeenCalled();
+  expect(screen.getByText(/descontinuado nesta tela/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Preparar MTR para homologação" }));
   expect(criar).toHaveBeenCalledOnce();
   expect(p.executar).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Enviar ao SIGOR de homologação" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Enviar ao SIGOR de homologação" })).not.toBeInTheDocument();
 });
 
 it("não cria cenário independente como alternativa a um manifesto de frete", async () => {
@@ -118,7 +118,7 @@ it("não cria cenário independente como alternativa a um manifesto de frete", a
     contexto: { ...raw.contexto, dados_simulados: true } });
   render(<EnvioSIGORHML {...p} iniciarHomologacao={vi.fn()} />);
   await waitFor(() => expect(screen.queryByText("Conferindo conexão e pendências…")).not.toBeInTheDocument());
-  expect(screen.queryByRole("button", { name: "Novo MTR para enviar ao SIGOR" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Preparar MTR para homologação" })).not.toBeInTheDocument();
 });
 
 it("criação para envio pede finalidade HML sem copiar dados nem despachos antigos", async () => {
