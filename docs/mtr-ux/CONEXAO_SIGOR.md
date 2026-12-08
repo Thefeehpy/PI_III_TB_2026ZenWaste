@@ -1,6 +1,6 @@
 # Conexão SIGOR pela interface
 
-Acesso em **MTR Inteligente → Conexão SIGOR**, sem abas de dados empresariais. A empresa é obtida da sessão autenticada. Para conectar, informe CNPJ, senha SIGOR e unidade diretamente. Não há cadastro nem login adicional de operador pessoal nesta tela. A sessão empresarial continua obrigatória.
+Acesso em **MTR Inteligente → Conexão SIGOR**, sem abas de dados empresariais. A empresa é obtida da sessão autenticada. Para conectar, informe o documento do usuário SIGOR, senha SIGOR e unidade diretamente. Não há cadastro nem login adicional de operador pessoal nesta tela. A sessão empresarial continua obrigatória.
 
 ## Contrato
 
@@ -30,3 +30,9 @@ As credenciais são cifradas com autenticação e vinculadas, dentro do conteúd
 Autenticar **não** cria usuário pessoal, `OperadorMTR` ou `VinculoAmbientalSIGOR`, não promove evidências, não modifica permissões do operador e não concede emissão, PDF, leitura ou recebimento. A conexão não substitui o mapeamento privado de conta utilizado pelos executores atuais. Seu reaproveitamento automático por esses executores é uma integração separada: deve conferir empresa, unidade, operador e escopo de cada operação, preservando os gates existentes. Nenhum executor foi alterado para consumir novas credenciais implicitamente.
 
 A conferência comercial da nova tela é somente leitura. Os dados atuais de pedido/frete exibidos ali não substituem o snapshot ambiental. O formulário e a revisão continuam usando os serviços e confirmações existentes. Catálogos fictícios são oferecidos apenas no contexto de dados simulados; não são apresentados como classificação ambiental verificada.
+
+## Documento e diagnóstico de autenticação
+
+O manual oficial do endpoint gettoken orienta preencher cpfCnpj com o CPF do usuário SIGOR, e unidade com o código do empreendimento vinculado. O CNPJ informado no portal identifica o empreendimento e não comprova que ele é o documento aceito para autenticar a pessoa pela API. A interface aceita CPF ou CNPJ sem alterar silenciosamente o documento; não cadastra usuário ZenWaste adicional.
+
+A base permanece fixa em homologação. Erros seguros retornam categoria, status HTTP e código numérico da API quando disponível, sem resposta original, token, senha ou documento. Os logs incluem somente categoria e códigos; nunca stack trace ou causa externa. A interface distingue recusa de acesso, rede, TLS e resposta incompatível. Uma mensagem genérica anterior não permite concluir se a falha foi de senha, rede ou contrato; repetir uma tentativa pelo usuário após o deploy gera o diagnóstico necessário.

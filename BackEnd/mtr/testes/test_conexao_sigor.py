@@ -11,6 +11,7 @@ from empresas.models import Empresa
 from mtr.models import ConexaoSIGOR, OperadorMTR, VinculoAmbientalSIGOR
 from mtr.servicos_mvp import sessao_operador
 from mtr.sigor.leitura import Operacao, RespostaPrivada
+from mtr.sigor.privacidade import ErroSeguro
 
 
 class TransporteFalso:
@@ -166,9 +167,38 @@ class ConexaoSIGORTeste(TestCase):
     def test_rejeicao_nao_armazena_credencial_nem_expoe_excecao(self):
         with patch.object(TransporteFalso, "enviar", side_effect=RuntimeError("senha-privada-nao-publicar")):
             r = self.post()
-        self.assertEqual(r.status_code, 502)
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.data['codigo'], 'SIGOR_FALHA_DE_TRANSPORTE')
         self.assertNotIn("senha-privada", r.content.decode())
         self.assertFalse(ConexaoSIGOR.objects.exists())
+
+    def test_distingue_rejeicao_rede_tls_e_resposta_sem_expor_segredos(self):
+        casos = [('AUTENTICACAO_REJEITADA', 502, 'CPF do usuário SIGOR'),
+                 ('ACESSO_REJEITADO', 502, 'recusou o acesso'),
+                 ('FALHA_DE_TRANSPORTE', 503, 'Falha de rede'),
+                 ('TLS_NAO_VALIDADO', 502, 'conexão segura'),
+                 ('RESPOSTA_INCOMPATIVEL', 502, 'resposta incompatível')]
+        for categoria, status, mensagem in casos:
+            erro = ErroSeguro(categoria, status_http=401, codigo_api='007')
+            with self.subTest(categoria=categoria), patch.object(TransporteFalso, 'enviar', side_effect=erro), self.assertLogs('mtr.sigor.conexao', level='WARNING') as logs:
+                r = self.post()
+            self.assertEqual(r.status_code, status)
+            self.assertEqual(r.data['codigo'], 'SIGOR_' + categoria)
+            self.assertIn(mensagem, r.data['message'])
+            self.assertEqual(r.data['diagnostico']['categoria'], categoria)
+            for segredo in [self.dados['cpf'], self.dados['senha'], 'TOKEN-FICTICIO']:
+                self.assertNotIn(segredo, r.content.decode())
+                self.assertNotIn(segredo, ''.join(logs.output))
+        self.assertFalse(ConexaoSIGOR.objects.exists())
+
+    def test_rejeicao_real_do_envelope_nao_ecoA_mensagem_do_sigOR(self):
+        corpo = json.dumps({'erro': True, 'mensagem': 'senha-privada-12345678901', 'objetoResposta': None}).encode()
+        with patch.object(TransporteFalso, 'enviar', return_value=RespostaPrivada(200, 'application/json', corpo)):
+            r = self.post()
+        self.assertEqual(r.data['codigo'], 'SIGOR_AUTENTICACAO_REJEITADA')
+        self.assertNotIn('senha-privada', r.content.decode())
+        self.assertNotIn('12345678901', r.content.decode())
+        self.assertNotIn('codigo_api', r.data['diagnostico'])
 
     def test_validacao_nao_ecoA_dados_sensiveis(self):
         r = self.post({**self.dados, "cpf": "cpf-invalido"})

@@ -22,9 +22,9 @@ export const conexaoSIGOR = {
     v.conexoes.forEach(lerVinculo);
     return v;
   },
-  async conectar(cnpj: string, senha: string, unidade: number) {
+  async conectar(documento: string, senha: string, unidade: number) {
     return lerVinculo(await requisitar<unknown>("/mtr/sigor/conexao/", {
-      method: "POST", body: JSON.stringify({ cnpj, senha, unidade }),
+      method: "POST", body: JSON.stringify({ ...(documento.length === 11 ? { cpf: documento } : { cnpj: documento }), senha, unidade }),
     }));
   },
   async revogar(id: string) {

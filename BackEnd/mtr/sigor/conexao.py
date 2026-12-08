@@ -1,5 +1,6 @@
 """Autenticação HML pela interface, isolada dos gates de emissão e de perfis."""
 import json
+import logging
 import os
 
 from cryptography.fernet import Fernet
@@ -18,6 +19,27 @@ from mtr.servicos_mvp import ErroMTR
 from mtr.views import LimiteSessaoOperador, VisaoMTR
 from .leitura import ClienteSIGORLeitura, TransporteHTTPSHomologacao
 from .privacidade import CredenciaisSIGOR, ErroSeguro
+
+logger = logging.getLogger(__name__)
+
+
+def falha_conexao(erro):
+    # Somente metadados enumerados pelo ErroSeguro; nunca corpo, documento ou causa.
+    diagnostico = erro.resumo_publico()
+    categoria = erro.categoria
+    logger.warning("SIGOR conexao: categoria=%s status_http=%s codigo_api=%s",
+                   categoria, erro.status_http, erro.codigo_api)
+    mensagens = {
+        "AUTENTICACAO_REJEITADA": "O SIGOR de homologação rejeitou o acesso. Use o CPF do usuário SIGOR, a senha desse usuário e uma unidade vinculada a ele nesse ambiente. O CNPJ do empreendimento e as credenciais de produção não substituem esse acesso.",
+        "ACESSO_REJEITADO": "A API SIGOR de homologação recusou o acesso. Confira se o usuário tem acesso à unidade nesse ambiente.",
+        "FALHA_DE_TRANSPORTE": "O servidor não conseguiu se comunicar com o SIGOR de homologação. Falha de rede ou tempo de resposta excedido; isso não comprova erro na senha.",
+        "TLS_NAO_VALIDADO": "Não foi possível validar a conexão segura com o SIGOR de homologação. A autenticação foi interrompida; a validação do certificado permanece obrigatória.",
+        "CONFIGURACAO_PRIVADA_INVALIDA": "Confira o documento de acesso, a senha e o código da unidade SIGOR. Não use caracteres de controle na senha.",
+        "REDE_NAO_AUTORIZADA": "A autenticação SIGOR não está habilitada no servidor deste ambiente.",
+    }
+    mensagem = mensagens.get(categoria, "A API SIGOR de homologação devolveu uma resposta incompatível ou indisponível. Não foi possível verificar o acesso; o diagnóstico técnico foi registrado sem credenciais.")
+    return ErroMTR("SIGOR_" + categoria, mensagem, 503 if categoria == "FALHA_DE_TRANSPORTE" else 502,
+                   diagnostico=diagnostico, ambiente="HOMOLOGACAO")
 
 
 def opcao(nome):
@@ -84,7 +106,10 @@ def autenticar_e_salvar(empresa, dados):
             cliente.autenticar()
         finally:
             cliente.fechar()  # Token nunca é retornado nem persistido.
+    except ErroSeguro as erro:
+        raise falha_conexao(erro) from None
     except Exception:
+        logger.error("SIGOR conexao: categoria=FALHA_INTERNA")
         raise ErroMTR("CONEXAO_NAO_CONFIRMADA", "Não foi possível confirmar o acesso ao SIGOR. Confira o documento de acesso, a senha, a unidade e a disponibilidade do ambiente.", 502) from None
     with transaction.atomic():
         if not Empresa.objects.select_for_update().filter(pk=empresa.pk, ativo=True).exists():

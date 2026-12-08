@@ -8,7 +8,7 @@ export function ConexaoSIGOR({ empresa, voltar }: {
   empresa: string; voltar: () => void;
 }) {
   const [estado, setEstado] = useState<EstadoConexaoSIGOR | null>(null);
-  const [cnpj, setCnpj] = useState("");
+  const [documento, setDocumento] = useState("");
   const [senha, setSenha] = useState("");
   const [unidade, setUnidade] = useState("");
   const [mostrar, setMostrar] = useState(false);
@@ -28,7 +28,7 @@ export function ConexaoSIGOR({ empresa, voltar }: {
     e.preventDefault(); if (busy || !estado?.disponivel) return;
     setBusy(true); setErro(""); setAviso("");
     try {
-      const v = await conexaoSIGOR.conectar(cnpj.replace(/\D/g, ""), senha, Number(unidade));
+      const v = await conexaoSIGOR.conectar(documento.replace(/\D/g, ""), senha, Number(unidade));
       setEstado(s => s && { ...s, conexoes: [...s.conexoes.filter(c => c.unidade !== v.unidade), v] });
       setAviso("Acesso ao SIGOR verificado. O perfil ambiental e a autorização de emissão continuam separados.");
     } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível confirmar o acesso. Consulte a conexão antes de tentar novamente."); }
@@ -53,7 +53,7 @@ export function ConexaoSIGOR({ empresa, voltar }: {
         {!carregando && estado && !estado.disponivel && <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">A conexão pela interface precisa ser habilitada pelo responsável do servidor neste ambiente.</p>}
         <form onSubmit={e => void conectar(e)} className="space-y-5">
           <fieldset disabled={busy || carregando || !estado?.disponivel} className="space-y-4">
-            <label className="block space-y-2 text-sm"><span>CNPJ de acesso ao SIGOR</span><Input inputMode="numeric" autoComplete="off" required pattern="[0-9]{14}" maxLength={18} value={cnpj} onChange={e => setCnpj(e.target.value.replace(/\D/g, ""))} placeholder="Informe o CNPJ cadastrado no SIGOR" className="h-11" /></label>
+            <label className="block space-y-2 text-sm"><span>CPF ou CNPJ de acesso ao SIGOR</span><Input aria-label="CPF ou CNPJ de acesso ao SIGOR" aria-describedby="sigor-documento-ajuda" inputMode="numeric" autoComplete="off" required pattern="([0-9]{11}|[0-9]{14})" maxLength={18} value={documento} onChange={e => setDocumento(e.target.value.replace(/\D/g, ""))} placeholder="Informe o CPF do usuário SIGOR" className="h-11" /><span id="sigor-documento-ajuda" className="block text-xs leading-5 text-muted-foreground">Na API SIGOR, o manual orienta usar o CPF do usuário. O CNPJ identifica o empreendimento no portal. Use uma conta e unidade cadastradas em homologação.</span></label>
             <div className="space-y-2"><label htmlFor="senha-conexao-sigor" className="text-sm">Senha do SIGOR</label><div className="relative"><Input id="senha-conexao-sigor" type={mostrar ? "text" : "password"} autoComplete="off" required maxLength={1024} value={senha} onChange={e => setSenha(e.target.value)} placeholder="Digite sua senha" className="h-11 pr-12" /><Button type="button" variant="ghost" className="absolute right-0 top-0 h-11 w-11 px-0" aria-label={mostrar ? "Ocultar senha SIGOR" : "Mostrar senha SIGOR"} onClick={() => setMostrar(v => !v)}>{mostrar ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div>
             <label className="block space-y-2 text-sm"><span>Código da unidade</span><Input aria-label="Código da unidade" inputMode="numeric" required pattern="[0-9]+" maxLength={10} value={unidade} onChange={e => setUnidade(e.target.value.replace(/\D/g, ""))} placeholder="Informe o código da unidade" className="h-11" /><span className="block text-xs text-muted-foreground">Use o código da unidade vinculada à empresa no SIGOR.</span></label>
             <p className="flex gap-2 text-xs leading-5 text-muted-foreground"><LockKeyhole className="size-4 shrink-0" />Use os dados do responsável autorizado por esta empresa.</p>
@@ -62,7 +62,7 @@ export function ConexaoSIGOR({ empresa, voltar }: {
         </form>
         {!!estado?.conexoes.length && <section className="space-y-3 border-t pt-4" aria-label="Conexões desta empresa">{estado.conexoes.map(c => <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary/5 p-3 text-sm"><div><p className="font-medium">Unidade {c.unidade}</p><p className="text-xs text-muted-foreground">Acesso verificado em {new Date(c.verificada_em).toLocaleString("pt-BR")}</p></div><Button variant="outline" size="sm" disabled={busy} onClick={() => void revogar(c.id)}>Revogar conexão</Button></div>)}</section>}
       </section>
-      <aside className="space-y-5 rounded-2xl border bg-card p-5 md:p-6"><h2 className="text-2xl font-semibold">Como funciona</h2>{[[UserRound, "Informe o acesso", "CNPJ, senha e código da unidade."], [Link2, "Confira o vínculo", "Verifique se a unidade corresponde à empresa."], [ShieldCheck, "Continue o MTR", "Retome a preparação do manifesto."]].map(([Icone, titulo, descricao], i) => { const Icon = Icone as typeof UserRound; return <div key={String(titulo)} className="flex gap-4 border-b pb-5"><Icon className="mt-1 size-5 shrink-0 text-primary" /><div><h3 className="font-semibold">{i + 1}. {String(titulo)}</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{String(descricao)}</p></div></div>; })}<div className="rounded-xl border border-warning/40 bg-warning/10 p-4"><h3 className="font-semibold">Conexão não é autorização</h3><p className="mt-2 text-sm leading-6">O perfil ambiental e a autorização individual para emitir serão conferidos separadamente.</p></div></aside>
+      <aside className="space-y-5 rounded-2xl border bg-card p-5 md:p-6"><h2 className="text-2xl font-semibold">Como funciona</h2>{[[UserRound, "Informe o acesso", "Documento do usuário SIGOR, senha e unidade de homologação."], [Link2, "Confira o vínculo", "Verifique se a unidade corresponde à empresa."], [ShieldCheck, "Continue o MTR", "Retome a preparação do manifesto."]].map(([Icone, titulo, descricao], i) => { const Icon = Icone as typeof UserRound; return <div key={String(titulo)} className="flex gap-4 border-b pb-5"><Icon className="mt-1 size-5 shrink-0 text-primary" /><div><h3 className="font-semibold">{i + 1}. {String(titulo)}</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{String(descricao)}</p></div></div>; })}<div className="rounded-xl border border-warning/40 bg-warning/10 p-4"><h3 className="font-semibold">Conexão não é autorização</h3><p className="mt-2 text-sm leading-6">O perfil ambiental e a autorização individual para emitir serão conferidos separadamente.</p></div></aside>
     </div>
   </div>;
 }
