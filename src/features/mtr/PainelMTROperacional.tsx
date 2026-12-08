@@ -5,7 +5,7 @@ import { EnvioSIGORHML } from "./EnvioSIGORHML";
 import { StatusConexaoSIGOR } from "./StatusConexaoSIGOR";
 import { ConferirOperacaoMTR, ParticipantesAmbientaisMTR } from "./ConferirOperacaoMTR";
 import { useEffect, useRef, useState } from "react";
-import { requisitar } from "@/services/cliente-http";
+import { ErroApi, requisitar } from "@/services/cliente-http";
 import { baixarDocumentoMTR, baixarPdfEnsaio } from "./documento";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +51,12 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
   const pessoa = exigePessoaIndividual && identificacao?.matricula ? null : identificacao;
   const bloqueado = busy || !!pendente; const historicoLocal = !!r && (r.contexto.dados_simulados || !!r.despacho?.simulado); const editavel = r?.estado === "RASCUNHO" && !r.despacho && !historicoLocal;
   const escolhaResponsavel = !identificacao && <Button variant="link" disabled={bloqueado} onClick={() => setUsarContaPessoal(v => !v)}>{usarContaPessoal ? "Identificar responsável pela empresa" : "Usar conta pessoal · fluxo assistido"}</Button>;
-  const falha = (e: unknown) => setErro(e instanceof Error ? e.message : "Não foi possível concluir a operação.");
+  const falha = (e: unknown) => {
+    setErro(e instanceof Error ? e.message : "Não foi possível concluir a operação.");
+    const detalhes = e instanceof ErroApi ? e.detalhes : null;
+    const p = detalhes && typeof detalhes === "object" && "pendencias" in detalhes ? detalhes.pendencias : null;
+    setPendencias(p && typeof p === "object" && !Array.isArray(p) && Object.values(p).every(v => typeof v === "string") ? p as Record<string, string> : {});
+  };
   function concluirExclusao(body: unknown, id: string) {
     lerExclusaoMTR(body, id);
     if (r?.id === id) { setR(null); setContexto(null); setDados({}); }

@@ -65,20 +65,32 @@ def procedencia(r):
             'quantidade':'INFORMADA_PELO_OPERADOR','frete_inferido':False,'validacao_governamental':False}
 
 
+def _texto_contexto(valor, campo, limite):
+    import re
+    rotulos = {'uniCodigo': 'Unidade de medida', 'traCodigo': 'Tratamento',
+        'tieCodigo': 'Estado físico', 'tiaCodigo': 'Acondicionamento',
+        'claCodigo': 'Classe', 'fonte_catalogo': 'Fonte dos códigos'}
+    if not isinstance(valor, str) or len(valor) > limite or any(ord(x) < 32 and x not in '\t\r\n' for x in valor):
+        mensagem = f'{rotulos[campo]}: informe texto de até {limite} caracteres, sem caracteres de controle.'
+        raise s.ErroMTR('CONTEXTO_INVALIDO', mensagem, 400, pendencias={campo: mensagem})
+    # Tabelas/documentos copiados podem acrescentar TAB/CR/LF invisíveis.
+    return re.sub(r'[\t\r\n]+', ' ', valor).strip()
+
+
 def _contexto(c):
     import re
     if not isinstance(c,dict) or set(c)!={'dados_simulados','descricoes','fonte_catalogo','evidencia_participantes','evidencia_classificacao','licencas_ficticias_homologacao'}:
         raise s.ErroMTR('CONTEXTO_INVALIDO','Informe procedência, descrições e evidências do cenário.',400)
     if type(c['dados_simulados']) is not bool or type(c['licencas_ficticias_homologacao']) is not bool:
         raise s.ErroMTR('CONTEXTO_INVALIDO','Informe a natureza simulada e das licenças.',400)
-    if not isinstance(c['descricoes'],dict) or set(c['descricoes'])-set(TIPOS.values()) or any(not isinstance(v,str) or len(v)>200 or any(ord(x)<32 for x in v) for v in c['descricoes'].values()):
-        raise s.ErroMTR('CONTEXTO_INVALIDO','Descrições de código inválidas.',400)
-    if not isinstance(c['fonte_catalogo'],str) or len(c['fonte_catalogo'])>300 or any(ord(x)<32 for x in c['fonte_catalogo']):
-        raise s.ErroMTR('CONTEXTO_INVALIDO','Fonte de classificação inválida.',400)
+    if not isinstance(c['descricoes'],dict) or set(c['descricoes'])-set(TIPOS.values()):
+        raise s.ErroMTR('CONTEXTO_INVALIDO','Estrutura das descrições incompatível. Atualize a página antes de tentar novamente.',400)
+    descricoes = {campo: _texto_contexto(valor, campo, 200) for campo, valor in c['descricoes'].items()}
+    fonte = _texto_contexto(c['fonte_catalogo'], 'fonte_catalogo', 300)
     for campo in ['evidencia_participantes','evidencia_classificacao']:
         if not isinstance(c[campo],str) or c[campo] and not re.fullmatch('[0-9a-f]{64}',c[campo]):
             raise s.ErroMTR('EVIDENCIA_INVALIDA','Evidência deve ser SHA-256 ou ficar pendente.',400)
-    return c
+    return {**c, 'descricoes': descricoes, 'fonte_catalogo': fonte}
 
 
 def salvar(empresa,id,entrada):

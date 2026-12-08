@@ -38,6 +38,42 @@ class CriacaoEnvioHMLTeste(TransactionTestCase):
         self.assertFalse(x.data['contexto']['dados_simulados'])
         self.assertIsNone(x.data['despacho'])
 
+    def test_descricoes_e_fonte_copiadas_normalizam_espacos_sem_alterar_evidencias(self):
+        r = self.criar_envio().data
+        entrada = self.entrada(r, real=True)
+        entrada['contexto']['descricoes'] = {'uniCodigo': 'Tonelada\t', 'traCodigo': ' Aterro\r\nClasses IIA e IIB ',
+            'tieCodigo': '\tSOLIDO', 'tiaCodigo': 'BIG\tBAG', 'claCodigo': 'CLASSE II A\n'}
+        entrada['contexto']['fonte_catalogo'] = '\tManual de teste\r\nReferencia declarada '
+        salvo = self.salvar(r, entrada)
+        self.assertEqual(salvo['contexto']['descricoes'], {'uniCodigo': 'Tonelada', 'traCodigo': 'Aterro Classes IIA e IIB',
+            'tieCodigo': 'SOLIDO', 'tiaCodigo': 'BIG BAG', 'claCodigo': 'CLASSE II A'})
+        self.assertEqual(salvo['contexto']['fonte_catalogo'], 'Manual de teste Referencia declarada')
+        self.assertEqual(salvo['contexto']['evidencia_participantes'], 'a'*64)
+        self.assertFalse(salvo['contexto']['dados_simulados'])
+        self.assertIsNone(salvo['revisao'])
+        self.assertIsNone(salvo['despacho'])
+
+    def test_descricao_invalida_indica_campo_e_preserva_versao(self):
+        r = self.criar_envio().data
+        for valor in ['x'*201, 'Tonelada\x00', 3]:
+            entrada = self.entrada(r, real=True)
+            entrada['contexto']['descricoes']['uniCodigo'] = valor
+            resposta = self.api.patch(f'/api/mtr/rascunhos/{r["id"]}/', entrada, format='json',
+                HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+            self.assertEqual(resposta.status_code, 400, resposta.data)
+            self.assertIn('uniCodigo', resposta.data['pendencias'])
+            self.assertEqual(RascunhoMTR.objects.get(pk=r['id']).versao, r['versao'])
+
+    def test_contexto_nao_descarta_campos_desconhecidos_ou_fonte_invalida(self):
+        r = self.criar_envio().data
+        for alterar in ['campo', 'fonte']:
+            entrada = self.entrada(r, real=True)
+            if alterar == 'campo': entrada['contexto']['descricoes']['desconhecido'] = 'texto'
+            else: entrada['contexto']['fonte_catalogo'] = 'x'*301
+            resposta = self.api.patch(f'/api/mtr/rascunhos/{r["id"]}/', entrada, format='json', HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+            self.assertEqual(resposta.status_code, 400, resposta.data)
+        self.assertFalse(DespachoSIGOR.objects.exists())
+
     def test_exemplo_pode_ser_salvo_sem_virar_simulacao_e_nao_autoriza_revisao_hml(self):
         with patch('urllib.request.build_opener', side_effect=AssertionError('SEM REDE')) as rede:
             r = self.criar_envio().data

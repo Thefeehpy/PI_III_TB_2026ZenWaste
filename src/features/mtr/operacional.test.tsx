@@ -15,6 +15,16 @@ const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO
 const despacho = { id: "d1", referencia: "ZWM2-REFERENCIA-DE-TESTE", estado: "CONFIRMADA", simulado: true, tentativas: 1, numero_oficial: null, emissao_oficial: false, emissao_real_habilitada: false, resultado: { codigo: "API10_CONFIRMADA" }, historico: [] };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
 
+it("salvamento normaliza textos copiados sem alterar natureza, evidências ou edição original", async () => {
+  const enviar = vi.spyOn(http, "requisitar").mockResolvedValue(raw);
+  const contexto = { ...raw.contexto, descricoes: { uniCodigo: "Tonelada\t", traCodigo: " Aterro\r\nClasses IIA e IIB " }, fonte_catalogo: "Manual\tSIGOR\n" };
+  await operacionalMTR.salvar(lerManifestoOperacional(raw), raw.dados, contexto, "chave-teste");
+  const body = JSON.parse(enviar.mock.calls[0][1]!.body as string);
+  expect(body.contexto).toEqual({ ...contexto, descricoes: { uniCodigo: "Tonelada", traCodigo: "Aterro Classes IIA e IIB" }, fonte_catalogo: "Manual SIGOR" });
+  expect(contexto.descricoes.uniCodigo).toBe("Tonelada\t");
+  expect(body.dados).toEqual(raw.dados);
+});
+
 describe("Projeções operacionais", () => {
   it("preserva contexto de homologacao e dados textuais", () => {
     expect(lerManifestoOperacional(raw).frete_id).toBeNull();
@@ -189,6 +199,17 @@ describe("Tela operacional com cliente simulado", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Informe uma quantidade válida.");
     expect(screen.getByRole("button", { name: "2 Dados ambientais" })).toHaveAttribute("aria-current", "step");
     expect(screen.queryByText("Revisão do MTR")).not.toBeInTheDocument();
+  });
+  it("falha de salvamento mostra o campo rejeitado sem manter pendências antigas", async () => {
+    vi.spyOn(operacionalMTR, "validar").mockResolvedValue({ valido: false, pendencias: { evidencia_classificacao: "Comprovante antigo pendente" } });
+    await abrirDados();
+    fireEvent.click(screen.getByRole("button", { name: "Validar e continuar" }));
+    await screen.findByText(/Comprovante antigo pendente/);
+    vi.spyOn(operacionalMTR, "salvar").mockRejectedValue(new ErroApi("Unidade de medida: descrição inválida.", 400, { detalhes: { pendencias: { uniCodigo: "Descrição acima de 200 caracteres." } } }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar dados" }));
+    await screen.findByText(/Descrição acima de 200 caracteres/);
+    expect(screen.queryByText(/Comprovante antigo pendente/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar dados" })).toBeEnabled();
   });
   it("não avança nem valida uma versão antiga quando o salvamento fica incerto", async () => {
     vi.spyOn(operacionalMTR, "salvar").mockRejectedValue(new ErroApi("rede", 0));
