@@ -1,4 +1,5 @@
 from decimal import Decimal, localcontext
+from datetime import timedelta
 import uuid
 
 from django.db import IntegrityError, transaction
@@ -93,16 +94,21 @@ def validar_condicoes_comerciais(pedido):
         raise ErroFIN02("PRECONDICAO_COMERCIAL_INVALIDA") from None
 
 
-def criar_intencao(pedido_id, empresa, chave, *, modo="MOCK", finalidade="material", snapshot_esperado=None):
+def criar_intencao(pedido_id, empresa, chave, *, modo="MOCK", finalidade="material", snapshot_esperado=None,
+                   provedor="mock", ambiente="mock", conta_recebedora_ref="", aplicacao_ref="",
+                   vendedora_permitida_id=""):
     try:
         return _criar_intencao(
             pedido_id, empresa, chave, modo=modo, finalidade=finalidade, snapshot_esperado=snapshot_esperado,
+            provedor=provedor, ambiente=ambiente, conta_recebedora_ref=conta_recebedora_ref,
+            aplicacao_ref=aplicacao_ref, vendedora_permitida_id=vendedora_permitida_id,
         )
     except IntegrityError:
         raise ErroFIN02("CHAVE_OU_RECURSO_JA_RESERVADO") from None
 
 
-def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esperado):
+def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esperado, provedor,
+                    ambiente, conta_recebedora_ref, aplicacao_ref, vendedora_permitida_id):
     validar_modo(modo)
     fora_de_transacao()
     identificador(chave)
@@ -115,6 +121,14 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esp
         existente = pedido.pagamentos.filter(chave_idempotencia=chave).select_related("obrigacao").first()
         if existente:
             if existente.obrigacao_id and existente.finalidade == finalidade:
+                if (existente.modo != modo or existente.provedor != ("mock" if modo == "MOCK" else provedor)
+                        or existente.ambiente != ("mock" if modo == "MOCK" else ambiente)
+                        or (modo == "ASAAS_PIX_SANDBOX" and (
+                            existente.conta_recebedora_ref != conta_recebedora_ref
+                            or existente.aplicacao_ref != aplicacao_ref
+                            or str(existente.obrigacao.recebedora_id) != str(vendedora_permitida_id)
+                        ))):
+                    raise ErroFIN02("CHAVE_REUTILIZADA")
                 if snapshot_esperado is not None:
                     _, produto = _bloquear_anuncio_e_produto(pedido.anuncio_id)
                     sha = digest(snapshot_pedido(pedido, produto.empresa_id))
@@ -130,6 +144,15 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esp
             raise ErroFIN02("PEDIDO_INELEGIVEL")
         validar_condicoes_comerciais(pedido)
         anuncio, produto = _bloquear_anuncio_e_produto(pedido.anuncio_id)
+        if modo == "ASAAS_PIX_SANDBOX":
+            if (provedor != "asaas" or ambiente != "sandbox" or not conta_recebedora_ref
+                    or not aplicacao_ref or not vendedora_permitida_id
+                    or str(produto.empresa_id) != str(vendedora_permitida_id)):
+                raise ErroFIN02("VENDEDORA_ASAAS_NAO_AUTORIZADA")
+        else:
+            provedor, ambiente = "mock", "mock"
+            conta_recebedora_ref = f"mock-conta-{produto.empresa_id}"
+            aplicacao_ref = "zenwaste-fin02-mock"
         agora = timezone.now()
         validar_reserva(pedido, produto, anuncio, agora)
         snapshot = snapshot_pedido(pedido, produto.empresa_id)
@@ -145,11 +168,14 @@ def _criar_intencao(pedido_id, empresa, chave, *, modo, finalidade, snapshot_esp
         })
         if obrigacao.snapshot_sha256 != sha:
             raise ErroFIN02("OBRIGACAO_DIVERGENTE")
-        t = TentativaPagamento(pedido=pedido, obrigacao=obrigacao, provedor="mock", modo="MOCK", ambiente="mock",
+        expira_em = pedido.reserva_expira_em
+        if modo == "ASAAS_PIX_SANDBOX":
+            expira_em = min(expira_em, agora + timedelta(minutes=1440))
+        t = TentativaPagamento(pedido=pedido, obrigacao=obrigacao, provedor=provedor, modo=modo, ambiente=ambiente,
             finalidade=finalidade, moeda="BRL", metodo="checkout", situacao="processing", financeiro_situacao="sessao_criada",
             conciliacao="regular", chave_idempotencia=chave, resumo_dados_requisicao=sha, valor_centavos=obrigacao.valor_centavos,
-            conta_recebedora_ref=f"mock-conta-{obrigacao.recebedora_id}", aplicacao_ref="zenwaste-fin02-mock",
-            referencia_externa="fin02-" + uuid.uuid4().hex, expira_em=pedido.reserva_expira_em, ocupa_obrigacao=True)
+            conta_recebedora_ref=conta_recebedora_ref, aplicacao_ref=aplicacao_ref,
+            referencia_externa="fin02-" + uuid.uuid4().hex, expira_em=expira_em, ocupa_obrigacao=True)
         t.contexto_sha256 = contexto(t, verificar=False).digest
         t.save(force_insert=True)
         DespachoPagamento.objects.create(tentativa=t)

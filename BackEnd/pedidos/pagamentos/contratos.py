@@ -29,8 +29,15 @@ class RecursoMockDesconhecido(ErroFIN02):
 
 def validar_adapter(adapter):
     # Implementação selecionada/injetada pelo servidor, nunca pelo navegador.
-    if getattr(adapter, "modo", None) != "MOCK" or getattr(adapter, "sem_rede", None) is not True:
-        raise ErroFIN02("ADAPTER_NAO_AUTORIZADO")
+    modo = getattr(adapter, "modo", None)
+    if modo == "MOCK" and getattr(adapter, "sem_rede", None) is True:
+        return
+    if (modo == "ASAAS_PIX_SANDBOX" and getattr(adapter, "provedor", None) == "asaas"
+            and getattr(adapter, "ambiente", None) == "sandbox"
+            and getattr(adapter, "api_base_url", None) == "https://api-sandbox.asaas.com/v3"
+            and getattr(adapter, "sem_rede", None) is False):
+        return
+    raise ErroFIN02("ADAPTER_NAO_AUTORIZADO")
 
 
 def fora_de_transacao():
@@ -39,7 +46,7 @@ def fora_de_transacao():
 
 
 def validar_modo(modo):
-    if modo != "MOCK":
+    if modo not in ("MOCK", "ASAAS_PIX_SANDBOX"):
         raise ErroFIN02("SOMENTE_MOCK_AUTORIZADO")
 
 

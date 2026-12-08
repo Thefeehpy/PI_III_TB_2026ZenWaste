@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
+    proxy: {
+      "/api": { target: "http://127.0.0.1:8000", changeOrigin: true },
+    },
     // Bancos locais e provas de teste geram muitos arquivos, sem relação com a interface.
     watch: { ignored: ["**/.workspace/**", "**/test-results/**"] },
     hmr: {

@@ -18,10 +18,11 @@ export function validarRevisao(v: unknown, pedido: string, empresa: string): Rev
 }
 export function validarSessao(v: unknown, revisao: RevisaoCheckout): SessaoCheckout {
   if (!objeto(v) || !texto(v.tentativa_id) || v.pedido_id !== revisao.pedido_id || v.finalidade !== "material"
-      || !["MOCK", "MERCADO_PAGO_HOMOLOG"].includes(String(v.modo)) || v.moeda !== "BRL"
+      || !["MOCK", "MERCADO_PAGO_HOMOLOG", "ASAAS_PIX_SANDBOX"].includes(String(v.modo)) || v.moeda !== "BRL"
       || v.valor_centavos !== revisao.material_centavos || v.snapshot_digest !== revisao.snapshot_digest
       || !["sessao_criada", "pendente", "indeterminado", "confirmado", "expirado"].includes(String(v.situacao))
       || !data(v.expira_em) || !(v.checkout_url === null || texto(v.checkout_url)) || typeof v.redirect_confirmado !== "boolean"
+      || !(v.checkout_resource_id === undefined || v.checkout_resource_id === null || texto(v.checkout_resource_id))
       || typeof v.conciliacao_pendente !== "boolean" || !(v.recibo_id === null || texto(v.recibo_id))) throw invalido();
   return v as unknown as SessaoCheckout;
 }
@@ -87,6 +88,13 @@ export function destinoCheckout(t: SessaoCheckout, empresaDemo?: string, origem 
       throw new ErroCheckout("URL_INVALIDA");
     }
     return u.pathname;
+  }
+  if (t.modo === "ASAAS_PIX_SANDBOX") {
+    if (u.protocol !== "https:" || u.origin !== "https://asaas.com"
+        || u.pathname !== "/checkoutSession/show" || !u.searchParams.get("id")
+        || [...u.searchParams.keys()].join() !== "id"
+        || !t.checkout_resource_id || u.searchParams.get("id") !== t.checkout_resource_id) throw new ErroCheckout("URL_INVALIDA");
+    return u.href;
   }
   if (u.protocol !== "https:" || u.origin !== "https://www.mercadopago.com.br" || !u.pathname.startsWith("/checkout/")) throw new ErroCheckout("URL_INVALIDA");
   return u.href;
