@@ -51,3 +51,9 @@ O responsável pode ser identificado por nome e matrícula na sessão empresaria
 O aceite do comando (202) não equivale a emissão. Somente uma resposta API10 ou consulta API20 correlacionada, com validações e número válidos, marca confirmação SIGOR. Falhas após o claim permanecem inconclusivas e bloqueiam novas referências da mesma operação. PDF e recebimento são etapas independentes; este fluxo não os executa automaticamente.
 
 Testes podem injetar `MTR_SIGOR_ENVIO_INTERFACE_TRANSPORTE` somente com subclasse explicitamente falsa (`rede_real=False`). O runtime normal tem URL/método fixos de HML, TLS verificado, limites de resposta, sem redirects, cookies, proxy ou retry automático. Nenhum teste de interface dispara emissão real.
+
+## Indicador de conexão no painel
+
+O cabeçalho do MTR exibe **SIGOR conectado** em verde quando a funcionalidade está disponível e existe uma conexão não revogada com data de verificação válida. Com manifesto aberto, considera somente a unidade geradora salva; unidade ausente fica pendente. Na fila geral, indica a existência de uma conexão cadastrada para a empresa da sessão. A última verificação aparece no cabeçalho.
+
+O indicador consulta somente `GET /conexao/`, ao abrir, recuperar foco/visibilidade e a cada 60 segundos com a aba visível. Não repete login na CETESB, não consulta segredos e não comprova uma sessão governamental permanente nem autorização de emissão. Falha na consulta substitui o indicador verde por status indisponível, sem revogar a credencial. Empresa/unidade diferentes remontam o componente e respostas antigas são descartadas.

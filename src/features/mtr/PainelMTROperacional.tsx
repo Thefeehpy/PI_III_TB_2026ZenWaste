@@ -1,6 +1,7 @@
 import { ArrowLeft, Link2 } from "lucide-react";
 import { ConexaoSIGOR } from "./ConexaoSIGOR";
 import { EnvioSIGORHML } from "./EnvioSIGORHML";
+import { StatusConexaoSIGOR } from "./StatusConexaoSIGOR";
 import { ConferirOperacaoMTR, ParticipantesAmbientaisMTR } from "./ConferirOperacaoMTR";
 import { useEffect, useRef, useState } from "react";
 import { requisitar } from "@/services/cliente-http";
@@ -164,7 +165,7 @@ export function PainelMTROperacional({ empresaId, empresaNome, abrirLegado }: { 
   const etapaVisual = etapa === 1 && conferindo ? 0 : etapa;
   if (conexaoAberta) return <ConexaoSIGOR empresa={empresaNome || r?.empresa.razao_social || "Empresa da sessão atual"} voltar={() => setConexaoAberta(false)} />;
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8 md:pt-0">
-    <header className="flex flex-wrap items-center justify-between gap-5 rounded-[28px] border border-primary/20 bg-primary/10 p-6"><div><h1 ref={foco} tabIndex={-1} className="font-display text-2xl font-semibold outline-none md:text-3xl">MTR Inteligente</h1><p className="mt-2 text-sm text-muted-foreground">Confira a operação antes de preparar o manifesto.</p></div><div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={bloqueado} onClick={() => setConexaoAberta(true)}><Link2 className="mr-2 size-4" />Conexão SIGOR</Button><span className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">Homologação · ambiente de teste</span></div></header>
+    <header className="flex flex-wrap items-center justify-between gap-5 rounded-[28px] border border-primary/20 bg-primary/10 p-6"><div><h1 ref={foco} tabIndex={-1} className="font-display text-2xl font-semibold outline-none md:text-3xl">MTR Inteligente</h1><p className="mt-2 text-sm text-muted-foreground">Confira a operação antes de preparar o manifesto.</p></div><div className="flex flex-wrap items-center gap-3"><StatusConexaoSIGOR key={`${empresaId}:${r?.dados.gerador_unidade || "geral"}`} unidade={r ? Number(r.dados.gerador_unidade || 0) : undefined} /><Button variant="outline" disabled={bloqueado} onClick={() => setConexaoAberta(true)}><Link2 className="mr-2 size-4" />Conexão SIGOR</Button><span className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">Homologação · ambiente de teste</span></div></header>
 
     {erro && <div role="alert" className="rounded-xl border border-destructive p-3 text-sm">{erro}{!pendente && <Button variant="outline" className="ml-2" onClick={() => setReload(x => x + 1)}>Atualizar dados</Button>}</div>}
     {aviso && <p role="status" className="rounded-xl bg-accent p-3 text-sm">{aviso}</p>}
