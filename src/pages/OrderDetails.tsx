@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils";
 import { CompraComFrete } from "@/features/transportadora/CompraComFrete";
 import { pagamentoIntegrado } from "@/lib/payment-mode";
 import { CompraComRetirada } from "@/features/retirada/AgendamentoColeta";
+import { caminhoPixAsaas } from "@/features/checkout-hospedado/contrato";
 
 export default function OrderDetails() {
   const { orderId } = useParams();
@@ -73,7 +74,8 @@ export default function OrderDetails() {
   const canceled = order.status === "canceled";
   const failed = order.status === "failed";
   const expired = order.status === "expired";
-  const pendingCard = order.status === "pending" && order.method !== "pix";
+  const pixAsaas = caminhoPixAsaas(order);
+  const pendingCard = !pixAsaas && order.status === "pending" && order.method !== "pix";
   const Icon = paid ? CircleCheck : failed || canceled ? XCircle : Clock3;
   const cancel = async () => {
     if (lock.current) return;
@@ -202,9 +204,9 @@ export default function OrderDetails() {
               <Button asChild className="mt-6 h-12 w-full rounded-xl font-bold">
                 <Link
                   to={
-                    order.method === "pix" && !failed
+                    pixAsaas ?? (order.method === "pix" && !failed
                       ? `/checkout/pix/${order.id}`
-                      : `/checkout/payment/${order.id}`
+                      : `/checkout/payment/${order.id}`)
                   }
                 >
                   {expired ? <RefreshCw /> : <ArrowRight />}
@@ -212,7 +214,7 @@ export default function OrderDetails() {
                     ? "Gerar novo Pix"
                     : failed
                       ? "Tentar novamente"
-                      : "Continuar pagamento"}
+                      : pixAsaas && order.status === "pending" ? "Acompanhar Pix do material" : "Continuar pagamento"}
                 </Link>
               </Button>
             ) : null}
@@ -253,7 +255,7 @@ export default function OrderDetails() {
                 [
                   "Método",
                   order.method
-                    ? methodLabels[order.method]
+                    ? pixAsaas ? "Pix Asaas Sandbox" : methodLabels[order.method]
                     : "Ainda não escolhido",
                 ],
                 ...(order.card

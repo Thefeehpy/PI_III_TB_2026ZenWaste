@@ -16,6 +16,8 @@ function abrir() {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={["/checkout/payment/pedido-teste"]}><Routes>
       <Route path="/checkout/payment/:orderId" element={<CheckoutPayment />} />
+      <Route path="/checkout/hospedado/pedido/:orderId" element={<p>Revisar Pix Asaas</p>} />
+      <Route path="/checkout/hospedado/pedido/:orderId/status" element={<p>Acompanhar Pix Asaas</p>} />
       <Route path="/checkout/:itemId" element={<p>Revisar nova entrega</p>} />
       <Route path="/orders/:orderId" element={<p>Acompanhar pedido</p>} />
     </Routes></MemoryRouter>
@@ -72,5 +74,25 @@ describe("entrega na etapa de pagamento", () => {
     mocks.order = { ...mocks.order, fulfillment: "quote", shipping: {} as NonNullable<PaymentOrder["shipping"]> }; abrir();
     await screen.findByText("Acompanhar pedido");
     expect(mocks.cancelar).not.toHaveBeenCalled();
+  });
+
+  it("abre a revisão Asaas para pagar o material quando o Sandbox está habilitado", async () => {
+    vi.stubEnv("VITE_FIN04_CHECKOUT_ASAAS_SANDBOX", "true");
+    abrir();
+    await screen.findByText("Revisar Pix Asaas");
+  });
+
+  it("recupera o acompanhamento de um Pix Asaas já iniciado", async () => {
+    vi.stubEnv("VITE_FIN04_CHECKOUT_ASAAS_SANDBOX", "true");
+    mocks.order = { ...mocks.order, status: "pending", method: "checkout" };
+    abrir();
+    await screen.findByText("Acompanhar Pix Asaas");
+  });
+
+  it("preserva o Pix legado já iniciado quando o Sandbox Asaas está habilitado", async () => {
+    vi.stubEnv("VITE_FIN04_CHECKOUT_ASAAS_SANDBOX", "true");
+    mocks.order = { ...mocks.order, status: "pending", method: "pix" };
+    abrir();
+    expect(await screen.findByRole("button", { name: /Gerar Pix/ })).toBeInTheDocument();
   });
 });

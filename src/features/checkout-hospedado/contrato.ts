@@ -1,4 +1,6 @@
-/** Contrato FIN-04 do ensaio Django MOCK e das fixtures locais. */
+import type { PaymentOrder } from "@/types/payment";
+
+/** Contrato do checkout hospedado e das fixtures locais. */
 export interface RevisaoCheckout {
   pedido_id: string; empresa_id: string; numero: string;
   item: { nome: string; quantidade: string; unidade: string };
@@ -38,3 +40,12 @@ export const permiteConectado = () => import.meta.env.DEV && (
 export const modoCheckoutConectado = () => import.meta.env.DEV && import.meta.env.VITE_FIN04_CHECKOUT_ASAAS_SANDBOX === "true"
   ? "ASAAS_PIX_SANDBOX" as const
   : permiteConectado() ? "MOCK" as const : null;
+
+export function caminhoPixAsaas(order: Pick<PaymentOrder, "id" | "method" | "status">): string | null {
+  if (modoCheckoutConectado() !== "ASAAS_PIX_SANDBOX" || import.meta.env.VITE_PAYMENT_MODE === "demo") return null;
+  if (order.method && order.method !== "checkout") return null;
+  const caminho = `/checkout/hospedado/pedido/${encodeURIComponent(order.id)}`;
+  if (order.status === "awaiting_payment") return caminho;
+  if (order.status === "pending" || (order.status === "paid" && order.method === "checkout")) return caminho + "/status";
+  return null;
+}

@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { pagamentoIntegrado } from "@/lib/payment-mode";
 import { hojeLocal } from "@/lib/endereco-entrega";
 import { useAnuncios } from "@/contexts/MarketplaceContext";
+import { caminhoPixAsaas } from "@/features/checkout-hospedado/contrato";
 import type { PaymentMethod, PaymentOrder } from "@/types/payment";
 
 const methods = [
@@ -77,13 +78,15 @@ export default function CheckoutPayment() {
         message={error?.message ?? "Este pedido não está disponível."}
       />
     );
+  if (order.shipping) return <Navigate to={`/orders/${order.id}`} replace />;
+  if (order.pickup && (order.pickup.status !== "approved" || order.pickup.date < hojeLocal())) return <Navigate to={`/orders/${order.id}`} replace />;
+  const pixAsaas = caminhoPixAsaas(order);
+  if (pixAsaas) return <Navigate to={pixAsaas} replace />;
   if (
     isFinalStatus(order.status) ||
     (order.status === "pending" && order.method !== "pix")
   )
     return <Navigate to={`/orders/${order.id}`} replace />;
-  if (order.shipping) return <Navigate to={`/orders/${order.id}`} replace />;
-  if (order.pickup && (order.pickup.status !== "approved" || order.pickup.date < hojeLocal())) return <Navigate to={`/orders/${order.id}`} replace />;
 
   const finish = (updated: PaymentOrder, destination: string) => {
     cache.setQueryData(["payment-order", scope, updated.id], updated);

@@ -10,6 +10,7 @@ import { CheckoutShell, PaymentPanel, OrderSummary } from "@/components/payment/
 import { criarServicoHttpAuditoriaFretes } from "@/features/auditoria-fretes/servico-http-auditoria-fretes";
 import { formatMoney, formatDate } from "@/lib/payment";
 import type { PaymentOrder } from "@/types/payment";
+import { caminhoPixAsaas } from "@/features/checkout-hospedado/contrato";
 import { NegociacaoCotacao } from "./NegociacaoCotacao";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,6 +44,7 @@ function PainelCompra({ order }: { order: PaymentOrder }) {
   const revisaoPropostas = shipping.quotes.map(c => `${c.id}:${c.version}:${c.amountCents}:${c.days}:${c.conditions}:${c.awaitingCarrier}`).join("|");
   useEffect(() => { setAccepted(false); key.current = crypto.randomUUID(); }, [revisaoPropostas]);
   const total = shipping.materialCents + (proposta?.amountCents ?? shipping.freightCents);
+  const pixAsaas = caminhoPixAsaas(order);
   const aberto = ["aguardando_carga", "cotando", "aguardando_pagamento"].includes(shipping.status);
   const refresh = () => { void cache.invalidateQueries({ queryKey: ["payment-order", scope, order.id] }); void q.refetch(); };
   async function executar(fn: () => Promise<PaymentOrder>, pagamento = false) {
@@ -88,7 +90,10 @@ function PainelCompra({ order }: { order: PaymentOrder }) {
       </div>
       <OrderSummary item={order.item} quantity={order.quantity} totalCents={total} shipping={{ materialCents: shipping.materialCents, freightCents: proposta?.amountCents ?? shipping.freightCents, quoted: Boolean(proposta), destination: shipping.destination }}>
         {shipping.status === "cotando" && <><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={accepted} disabled={!proposta || proposta.awaitingCarrier || busy} onChange={e => setAccepted(e.target.checked)} />Revisei a proposta, suas condições e o total com frete.</label><Button className="w-full" disabled={!proposta || proposta.awaitingCarrier || !accepted || busy} onClick={() => void executar(() => requisitar<PaymentOrder>(`/orders/${order.id}/shipping/select/`, { method: "POST", headers: { "Idempotency-Key": key.current }, body: JSON.stringify({ cotacao_id: proposta!.id, versao_cotacao: proposta!.version ?? 0, confirmar_total: true, total_centavos: total }) }))}>Confirmar proposta e total</Button></>}
-        {shipping.status === "aguardando_pagamento" && <><p className="text-sm">{order.status === "pending" ? "Pagamento pendente de confirmação pelo backend." : "Proposta escolhida. O transporte será contratado após a confirmação do pagamento de teste."}</p><Button className="w-full" disabled={busy} onClick={() => void executar(() => service.createPix(order.id, key.current), true)}>Continuar com Pix de homologação</Button></>}
+        {shipping.status === "aguardando_pagamento" && (pixAsaas ? <>
+          <p className="text-sm">O Pix do Asaas Sandbox cobre o material. O frete é tratado separadamente.</p>
+          <Button asChild className="w-full"><Link to={pixAsaas}>{order.status === "awaiting_payment" ? "Pagar material com Pix no Asaas Sandbox" : "Acompanhar Pix do material"}</Link></Button>
+        </> : <><p className="text-sm">{order.status === "pending" ? "Pagamento pendente de confirmação pelo backend." : "Proposta escolhida. O transporte será contratado após a confirmação do pagamento de teste."}</p><Button className="w-full" disabled={busy} onClick={() => void executar(() => service.createPix(order.id, key.current), true)}>Continuar com Pix de homologação</Button></>)}
         {aberto && <Button variant="outline" className="w-full" disabled={busy} onClick={() => { if (window.confirm("Cancelar este pedido e encerrar as cotações?")) void executar(() => service.cancelOrder(order.id)); }}>Cancelar pedido</Button>}
         {shipping.status === "cancelado" && <Button asChild className="w-full"><Link to="/marketplace">Iniciar nova compra</Link></Button>}
       </OrderSummary>
