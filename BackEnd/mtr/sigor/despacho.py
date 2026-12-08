@@ -44,6 +44,7 @@ def despacho_dto(d):
 
     habilitada=not d.simulado and d.estado=='PREPARADA' and politica_escrita_permite(intencao_id=d.pk)
     return {'id':str(d.pk),'rascunho_id':str(d.rascunho_id),'revisao_id':str(d.revisao_id),'referencia':d.referencia,'estado':d.estado,
+        **({'envio_interface_hml': True} if d.eventos.filter(acao='INTERFACE_HML_PREPARADA').exists() else {}),
         **({'homologacao_ensaio':True} if not d.simulado and ensaio_homologacao(d.rascunho) else {}),
         'payload_sha256':d.resumo,
         'simulado':d.simulado,'tentativas':d.tentativas,'emissao_real_habilitada':habilitada,'emissao_oficial':False if d.simulado else d.estado=='CONFIRMADA',

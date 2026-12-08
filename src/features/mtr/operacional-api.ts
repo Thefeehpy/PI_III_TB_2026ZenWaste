@@ -12,6 +12,7 @@ export interface DespachoOperacional {
   resultado: Record<string, unknown>; historico: { id: string; acao: string; criado_em: string; detalhes?: { estado?: string } }[];
   payload_sha256?: string;
   homologacao_ensaio?: boolean;
+  envio_interface_hml?: boolean;
 }
 export interface PreparacaoControlada {
   estado: string; unidade_proposta: number | null; unidade_vinculada: number | null;
@@ -56,6 +57,7 @@ export function lerManifestoOperacional(raw: unknown): ManifestoOperacional {
     if (typeof d.simulado !== "boolean" || typeof d.emissao_oficial !== "boolean" || typeof d.emissao_real_habilitada !== "boolean" || !Number.isSafeInteger(d.tentativas) || Number(d.tentativas) > 1 || Number(d.tentativas) < 0) throw contrato();
     if(d.emissao_real_habilitada && (d.simulado || d.estado!=="PREPARADA" || d.tentativas!==0))throw contrato();
     if (d.homologacao_ensaio !== undefined && typeof d.homologacao_ensaio !== "boolean") throw contrato();
+    if (d.envio_interface_hml !== undefined && (d.envio_interface_hml !== true || d.simulado)) throw contrato();
     if (d.homologacao_ensaio && (d.simulado || v.frete_id !== null)) throw contrato();
     if (d.simulado && (d.numero_oficial !== null || d.emissao_oficial)) throw contrato();
     if (!d.simulado && d.emissao_oficial && (d.estado !== "CONFIRMADA" || typeof d.numero_oficial !== "string" || !/^\d{1,32}$/.test(d.numero_oficial))) throw contrato();
@@ -131,6 +133,7 @@ export function rotuloProcessamento(r: ManifestoOperacional): string {
     return d.simulado ? "Simulação confirmada · sem emissão oficial" : d.emissao_oficial ? "Emitido e confirmado" : "Confirmação pendente de evidência";
   }
   if (d?.estado === "REJEITADA") return d.simulado ? "Rejeição simulada" : "Rejeitado";
+  if (d?.envio_interface_hml) return "Preparado · aguardando sua confirmação para envio ao SIGOR de homologação";
   if (d) return d.simulado ? "Preparado para simulação" : "Aguardando autorização específica";
   return r.revisao ? "Revisão aprovada" : "Rascunho · pendente de dados/revisão";
 }
