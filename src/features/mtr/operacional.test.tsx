@@ -141,7 +141,7 @@ describe("Tela operacional com cliente simulado", () => {
     vi.spyOn(operacionalMTR, "criar").mockResolvedValue(lerManifestoOperacional(raw));
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
-    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de homologação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de simulação local" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     await screen.findByText(/cadastro da empresa autenticada/);
   }
@@ -212,14 +212,14 @@ describe("Tela operacional com cliente simulado", () => {
     expect(screen.getByText("1. Pedido pago")).not.toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Jornada do manifesto" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Acompanhar pedidos e fretes" })).toHaveAttribute("href", "/dashboard/freight-audit");
-    expect(screen.getByText("Novo MTR de homologação")).not.toBeVisible();
+    expect(screen.getByText("Novo MTR de simulação local")).not.toBeVisible();
     expect(screen.queryByText(/chave Q2/)).not.toBeInTheDocument();
   });
   it("cria pelo endpoint existente e mostra origem empresarial sem exigir frete", async () => {
     leituras(); const criar = vi.spyOn(operacionalMTR, "criar").mockResolvedValue(lerManifestoOperacional(raw));
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
-    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de homologação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de simulação local" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     expect(await screen.findByText(/cadastro da empresa autenticada/)).toBeInTheDocument();
     expect(criar).toHaveBeenCalledOnce(); expect(screen.getByText(/mesma empresa\/unidade/)).toBeInTheDocument();
@@ -230,11 +230,11 @@ describe("Tela operacional com cliente simulado", () => {
     vi.spyOn(operacionalMTR, "recibo").mockRejectedValue(new ErroApi("não localizado", 404));
     const mounted = render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
-    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de homologação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR de simulação local" }));
     expect(await screen.findByText(/Resultado incerto/)).toBeInTheDocument();
     mounted.unmount(); render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
-    expect(screen.getByRole("button", { name: "Novo MTR de homologação" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Novo MTR de simulação local" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Consultar comando original" }));
     expect(await screen.findByText(/Ausência de recibo não libera/)).toBeInTheDocument();
     expect(criar).toHaveBeenCalledOnce();
@@ -245,14 +245,28 @@ describe("Tela operacional com cliente simulado", () => {
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Consultar comando original" }));
     expect(await screen.findByText(/Resposta recuperada/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Continuar para dados ambientais" })).toBeInTheDocument();
     expect(criar).not.toHaveBeenCalled(); expect(sessionStorage.getItem("zenwaste.mtr.pendente.1")).toBeNull();
+  });
+  it("ação principal inicia rascunho HML sem abrir ferramentas de simulação", async () => {
+    leituras();
+    const criar = vi.spyOn(operacionalMTR, "criarParaEnvio").mockResolvedValue(lerManifestoOperacional({
+      ...raw, id: "novo-hml", contexto: { ...raw.contexto, dados_simulados: false },
+    }));
+    const local = vi.spyOn(operacionalMTR, "criar");
+    render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
+    expect(screen.getByLabelText("Natureza dos dados")).toHaveValue("operador");
+    expect(criar).toHaveBeenCalledOnce();
+    expect(local).not.toHaveBeenCalled();
   });
   it("mantem pendencia isolada por empresa", async () => {
     leituras(); sessionStorage.setItem("zenwaste.mtr.pendente.2", JSON.stringify({ chave: "outra", tipo: "criar", rascunhoId: null }));
     render(<PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} />);
     abrirFerramentas();
     await waitFor(() => expect(operacionalMTR.painel).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: "Novo MTR de homologação" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Novo MTR de simulação local" })).not.toBeDisabled();
     expect(screen.queryByText(/outra/)).not.toBeInTheDocument();
   });
 });

@@ -4,10 +4,11 @@ import { envioHML, type EstadoEnvioHML } from "./envio-hml-api";
 import type { ManifestoOperacional } from "./operacional-api";
 import type { ResponsavelMTR } from "./servico";
 
-export function EnvioSIGORHML({ r, pessoa, bloqueado, executar, atualizar, falha, conectar }: {
+export function EnvioSIGORHML({ r, pessoa, bloqueado, executar, atualizar, falha, conectar, iniciarHomologacao }: {
   r: ManifestoOperacional; pessoa: ResponsavelMTR | null; bloqueado: boolean;
   executar: (tipo: string, acao: (chave: string) => Promise<ManifestoOperacional>) => Promise<unknown>;
   atualizar: (r: ManifestoOperacional) => void; falha: (e: unknown) => void; conectar: () => void;
+  iniciarHomologacao?: () => void;
 }) {
   const [estado, setEstado] = useState<EstadoEnvioHML | null>(null);
   const [erro, setErro] = useState("");
@@ -28,6 +29,10 @@ export function EnvioSIGORHML({ r, pessoa, bloqueado, executar, atualizar, falha
     {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
     {!estado && !erro && <p className="text-sm text-muted-foreground">Conferindo conexão e pendências…</p>}
     {!concluido && !!estado?.pendencias.length && <ul className="list-disc space-y-1 pl-5 text-sm">{estado.pendencias.map(p => <li key={p}>{p}</li>)}</ul>}
+    {!r.frete_id && (r.contexto.dados_simulados || r.despacho?.simulado) && iniciarHomologacao && <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-4">
+      <p className="text-sm">Este resultado pertence à simulação local. Inicie um novo rascunho para envio ao SIGOR, preencha os dados de homologação e aprove uma nova revisão. O histórico desta simulação será preservado.</p>
+      <Button disabled={ocupado} onClick={iniciarHomologacao}>Novo MTR para enviar ao SIGOR</Button>
+    </div>}
     {estado?.habilitado && <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm">
       <p>Resíduo: <strong>{String(r.dados.resCodigoIbama || "")}</strong> · Quantidade: <strong>{String(r.dados.marQuantidade || "")}</strong></p>
       <p>Unidades: geradora {String(r.dados.gerador_unidade || "")} · transportadora {String(r.dados.transportador_unidade || "")} · destinadora {String(r.dados.destinador_unidade || "")}</p>

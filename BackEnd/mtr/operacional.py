@@ -22,13 +22,16 @@ def exigir_ausencia_resultado_pendente(empresa):
 
 
 def criar(empresa, dados):
-    s.checar_campos(dados, {'tipo'})
+    s.checar_campos(dados, {'tipo', 'finalidade'})
+    finalidade = dados.get('finalidade', 'SIMULACAO_LOCAL')
+    if finalidade not in {'SIMULACAO_LOCAL', 'ENVIO_SIGOR_HML'}:
+        raise s.ErroMTR('FINALIDADE_INVALIDA', 'Escolha simulação local ou envio ao SIGOR de homologação.', 400)
     exigir_ausencia_resultado_pendente(empresa)
     r = RascunhoMTR.objects.create(empresa=empresa, frete=None, ambiente='HOMOLOGACAO',
         dados={p+'_cnpj':empresa.cnpj for p in ['gerador','transportador','destinador']},
-        contexto={'dados_simulados':True,'descricoes':{},'fonte_catalogo':'','evidencia_participantes':'',
+        contexto={'dados_simulados':finalidade == 'SIMULACAO_LOCAL','descricoes':{},'fonte_catalogo':'','evidencia_participantes':'',
                   'evidencia_classificacao':'','licencas_ficticias_homologacao':False})
-    s.evento(r,'homologacao_criada',origem='EMPRESA_AUTENTICADA',emissao_oficial=False)
+    s.evento(r,'homologacao_criada',origem='EMPRESA_AUTENTICADA',emissao_oficial=False,finalidade=finalidade)
     return detalhe(r),201
 
 

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { EnvioSIGORHML } from "./EnvioSIGORHML";
 import { envioHML, type EstadoEnvioHML } from "./envio-hml-api";
-import { lerManifestoOperacional } from "./operacional-api";
+import { lerManifestoOperacional, operacionalMTR } from "./operacional-api";
 import { resultadoIncerto } from "./servico";
 
 const hash = "a".repeat(64);
@@ -93,4 +93,42 @@ it("GET perdido após aceite mantém resultado incerto mesmo com 404", async () 
   const erro = await envioHML.enviar(lerManifestoOperacional(raw), pronto, pessoa.token, "CHAVE-FICTICIA").catch(e => e);
   expect(erro).toBeInstanceOf(Error);
   expect(resultadoIncerto(erro)).toBe(true);
+});
+
+it("oferece novo rascunho após simulação sem converter nem reenviar a intenção antiga", async () => {
+  vi.spyOn(envioHML, "estado").mockResolvedValue({ ...pronto, habilitado: false,
+    pendencias: ["Este rascunho usa dados de simulação local."] });
+  const p = props();
+  p.r = lerManifestoOperacional({ ...raw, contexto: { ...raw.contexto, dados_simulados: true },
+    despacho: { ...raw.despacho, envio_interface_hml: undefined, simulado: true, estado: "CONFIRMADA", tentativas: 1 } });
+  const criar = vi.fn();
+  render(<EnvioSIGORHML {...p} iniciarHomologacao={criar} />);
+  await screen.findByText("Este rascunho usa dados de simulação local.");
+  expect(screen.getByText(/histórico desta simulação será preservado/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
+  expect(criar).toHaveBeenCalledOnce();
+  expect(p.executar).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Enviar ao SIGOR de homologação" })).toBeDisabled();
+});
+
+it("não cria cenário independente como alternativa a um manifesto de frete", async () => {
+  vi.spyOn(envioHML, "estado").mockResolvedValue({ ...pronto, habilitado: false });
+  const p = props();
+  p.r = lerManifestoOperacional({ ...raw, tipo: "HOMOLOGACAO_PEDIDO", frete_id: "f1", despacho: null,
+    contexto: { ...raw.contexto, dados_simulados: true } });
+  render(<EnvioSIGORHML {...p} iniciarHomologacao={vi.fn()} />);
+  await waitFor(() => expect(screen.queryByText("Conferindo conexão e pendências…")).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: "Novo MTR para enviar ao SIGOR" })).not.toBeInTheDocument();
+});
+
+it("criação para envio pede finalidade HML sem copiar dados nem despachos antigos", async () => {
+  const novo = { ...raw, id: "novo-hml", estado: "RASCUNHO", versao: 1, dados: { gerador_cnpj: raw.empresa.cnpj },
+    revisao: null, despacho: null, contexto: { ...raw.contexto, dados_simulados: false } };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(novo), { status: 201 }));
+  const r = await operacionalMTR.criarParaEnvio("CHAVE-FICTICIA");
+  const init = fetch.mock.calls[0][1]!;
+  expect(JSON.parse(init.body as string)).toEqual({ tipo: "HOMOLOGACAO_INDEPENDENTE", finalidade: "ENVIO_SIGOR_HML" });
+  expect(r.id).toBe("novo-hml");
+  expect(r.contexto.dados_simulados).toBe(false);
+  expect(r.revisao).toBeNull(); expect(r.despacho).toBeNull();
 });

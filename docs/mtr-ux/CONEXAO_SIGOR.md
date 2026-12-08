@@ -39,6 +39,10 @@ A base permanece fixa em homologação. Erros seguros retornam categoria, status
 
 ## Envio pela interface na etapa Emitir e acessar
 
+Na lista de manifestos, **Novo MTR para enviar ao SIGOR** cria um rascunho independente com `finalidade=ENVIO_SIGOR_HML` e natureza **Dados de homologação declarados pelo operador**, sem copiar dados/revisões de simulações. O cadastro começa sem resíduo, códigos, evidências ou autorização de envio; o usuário deve preenchê-los e revisar. A chamada antiga sem finalidade permanece como simulação local por compatibilidade e sua ação fica explicitamente nomeada **Novo MTR de simulação local** nas ferramentas.
+
+Quando um cenário independente já está simulado, a etapa de emissão oferece o atalho para criar um novo rascunho HML. A referência, a revisão e a tentativa anteriores são preservadas; a simulação não é convertida. Esse atalho não se aplica a manifestos de frete e não contorna tentativa inconclusiva. Preparações alternativas/assistidas ficam recolhidas por padrão em rascunhos HML para evitar escolher simulação por engano. Se a criação perder a resposta, recuperar o recibo abre a primeira etapa do rascunho retornado sem criar outro.
+
 O bloco **Enviar ao SIGOR de homologação** aparece na quarta etapa e consulta as pendências antes de habilitar ações. `MTR_SIGOR_ENVIO_INTERFACE_HML_HABILITADO=true` habilita exclusivamente este fluxo; também exige a configuração de conexão existente. Ausência da opção mantém o envio bloqueado. Nenhuma mudança ativa produção ou altera os gates do executor legado.
 
 - `GET /api/mtr/sigor/rascunhos/{id}/envio-hml/`: disponibilidade, pendências, versão, resumo da revisão/payload e identificação da conexão, nunca credenciais. Exige sessão da empresa dona do rascunho.

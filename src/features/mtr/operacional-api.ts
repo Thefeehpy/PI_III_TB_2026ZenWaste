@@ -92,6 +92,7 @@ export const operacionalMTR = {
   },
   obter(id: string) { return requisitar<unknown>(base + `/rascunhos/${encodeURIComponent(id)}/`).then(lerManifestoOperacional); },
   criar(key: string) { return enviar("/rascunhos/", "POST", { tipo: "HOMOLOGACAO_INDEPENDENTE" }, key).then(lerManifestoOperacional); },
+  criarParaEnvio(key: string) { return enviar("/rascunhos/", "POST", { tipo: "HOMOLOGACAO_INDEPENDENTE", finalidade: "ENVIO_SIGOR_HML" }, key).then(lerManifestoOperacional); },
   salvar(r: ManifestoOperacional, dados: DadosAmbientais, contexto: ContextoOperacional, key: string) { return enviar(`/rascunhos/${r.id}/`, "PATCH", { versao: r.versao, dados, contexto }, key).then(lerManifestoOperacional); },
   async validar(id: string) {
     const v = objeto(await requisitar<unknown>(base + `/rascunhos/${id}/validacao/`));
