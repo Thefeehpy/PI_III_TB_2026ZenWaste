@@ -44,9 +44,9 @@ class ConexaoSIGORTeste(TestCase):
         self.api.credentials(HTTP_AUTHORIZATION="Bearer " + gerar_token(self.empresa))
         self.dados = {"cpf": "12345678901", "senha": " SENHA-SIGOR-FICTICIA ", "unidade": 12345}
 
-    def post(self, dados=None, actor=True):
+    def post(self, dados=None):
         return self.api.post("/api/mtr/sigor/conexao/", dados or self.dados, format="json", secure=True,
-            **({"HTTP_X_MTR_ACTOR_TOKEN": self.actor} if actor else {}))
+        )
 
     def test_autentica_uma_vez_cifra_e_nao_concede_poderes(self):
         r = self.post()
@@ -57,7 +57,8 @@ class ConexaoSIGORTeste(TestCase):
         self.assertNotIn(self.dados["cpf"], c.segredo_cifrado)
         carga = json.loads(Fernet(self.chave).decrypt(c.segredo_cifrado.encode()))
         self.assertEqual(carga["senha"], self.dados["senha"])
-        self.assertEqual((carga["empresa"], carga["operador"], carga["unidade"]), (self.empresa.pk, self.op.pk, 12345))
+        self.assertEqual((carga["empresa"], carga["operador"], carga["unidade"]), (self.empresa.pk, None, 12345))
+        self.assertIsNone(c.operador_id)
         for segredo in [self.dados["cpf"], self.dados["senha"], "TOKEN-FICTICIO", c.segredo_cifrado]:
             self.assertNotIn(segredo, r.content.decode())
         self.op.refresh_from_db()
@@ -67,22 +68,51 @@ class ConexaoSIGORTeste(TestCase):
         self.assertFalse(r.data["autoriza_emissao"])
         self.assertEqual(r["Cache-Control"], "no-store")
 
-    def test_exige_empresa_e_pessoa_individual(self):
-        self.assertEqual(self.post(actor=False).status_code, 403)
+    def test_exige_sessao_empresarial_em_todas_as_acoes(self):
+        self.post()
+        c = ConexaoSIGOR.objects.get()
+        TransporteFalso.chamadas = []
         self.api.credentials()
         self.assertIn(self.post().status_code, [401, 403])
+        self.assertIn(self.api.get('/api/mtr/sigor/conexao/').status_code, [401, 403])
+        self.assertIn(self.api.post(f'/api/mtr/sigor/conexao/{c.pk}/revogar/', {}, format='json').status_code, [401, 403])
         self.assertEqual(TransporteFalso.chamadas, [])
 
-    def test_isola_empresa_e_operador(self):
+    def test_isola_empresas_inclusive_com_token_de_operador_alheio(self):
         self.post()
+        c = ConexaoSIGOR.objects.get()
         self.api.credentials(HTTP_AUTHORIZATION="Bearer " + gerar_token(self.outra))
         r = self.api.get("/api/mtr/sigor/conexao/", HTTP_X_MTR_ACTOR_TOKEN=self.actor)
-        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['conexoes'], [])
+        self.assertEqual(self.api.post(f'/api/mtr/sigor/conexao/{c.pk}/revogar/', {}, format='json').status_code, 404)
+        c.refresh_from_db()
+        self.assertIsNone(c.revogada_em)
+        self.assertTrue(c.segredo_cifrado)
         self.assertEqual(ConexaoSIGOR.objects.count(), 1)
 
-    def test_get_sem_operador_nao_divulga_vinculos(self):
+    def test_conecta_e_lista_sem_usuario_ou_operador_pessoal(self):
+        self.api.credentials(HTTP_AUTHORIZATION="Bearer " + gerar_token(self.outra))
         self.post()
-        self.assertEqual(self.api.get("/api/mtr/sigor/conexao/").data["conexoes"], [])
+        self.assertEqual(len(self.api.get("/api/mtr/sigor/conexao/").data["conexoes"]), 1)
+        self.assertFalse(OperadorMTR.objects.filter(empresa=self.outra).exists())
+
+    def test_reconectar_atualiza_mesma_unidade_sem_duplicar(self):
+        self.post()
+        c = ConexaoSIGOR.objects.get()
+        self.post()
+        self.assertEqual(ConexaoSIGOR.objects.get().pk, c.pk)
+
+    def test_conexoes_individuais_anteriores_sao_preservadas(self):
+        from django.utils import timezone
+        c = ConexaoSIGOR.objects.create(empresa=self.empresa, operador=self.op, unidade=12345,
+            segredo_cifrado='CIFRA-LEGADA-FICTICIA', verificada_em=timezone.now())
+        self.assertEqual(self.api.get('/api/mtr/sigor/conexao/').data['conexoes'], [])
+        self.assertEqual(self.api.post(f'/api/mtr/sigor/conexao/{c.pk}/revogar/', {}, format='json').status_code, 404)
+        self.post()
+        c.refresh_from_db()
+        self.assertEqual(c.segredo_cifrado, 'CIFRA-LEGADA-FICTICIA')
+        self.assertEqual(ConexaoSIGOR.objects.count(), 2)
 
     def test_revogacao_apaga_credencial_e_e_idempotente(self):
         self.post()

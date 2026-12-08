@@ -12,14 +12,17 @@ class ConexaoSIGOR(models.Model):
     """Credencial cifrada; autenticação não concede autoridade ambiental."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT)
-    operador = models.ForeignKey("mtr.OperadorMTR", on_delete=models.PROTECT)
+    operador = models.ForeignKey("mtr.OperadorMTR", on_delete=models.PROTECT, null=True, blank=True)
     unidade = models.PositiveIntegerField()
     segredo_cifrado = models.TextField(blank=True, default="")
     verificada_em = models.DateTimeField()
     revogada_em = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["empresa", "operador", "unidade"], name="mtr_conexao_escopo_unico")]
+        constraints = [
+            models.UniqueConstraint(fields=["empresa", "operador", "unidade"], name="mtr_conexao_escopo_unico"),
+            models.UniqueConstraint(fields=["empresa", "unidade"], condition=models.Q(operador__isnull=True), name="mtr_conexao_empresa_unica"),
+        ]
 
     def __str__(self):
         return "Conexão SIGOR privada"

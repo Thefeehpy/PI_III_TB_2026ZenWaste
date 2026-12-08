@@ -14,23 +14,22 @@ function lerVinculo(raw: unknown): VinculoConexaoSIGOR {
     throw new Error("Não foi possível conferir a conexão. Atualize seu estado antes de continuar.");
   return v;
 }
-const headers = (token?: string) => token ? { "X-MTR-Actor-Token": token } : {};
 export const conexaoSIGOR = {
-  async consultar(token?: string, signal?: AbortSignal): Promise<EstadoConexaoSIGOR> {
-    const v = await requisitar<EstadoConexaoSIGOR>("/mtr/sigor/conexao/", { headers: headers(token), signal });
+  async consultar(signal?: AbortSignal): Promise<EstadoConexaoSIGOR> {
+    const v = await requisitar<EstadoConexaoSIGOR>("/mtr/sigor/conexao/", { signal });
     if (!v || v.ambiente !== "HOMOLOGACAO" || v.autoriza_emissao !== false || typeof v.disponivel !== "boolean" || !Array.isArray(v.conexoes))
       throw new Error("Estado da conexão indisponível. Tente consultar novamente.");
     v.conexoes.forEach(lerVinculo);
     return v;
   },
-  async conectar(cpf: string, senha: string, unidade: number, token: string) {
+  async conectar(cpf: string, senha: string, unidade: number) {
     return lerVinculo(await requisitar<unknown>("/mtr/sigor/conexao/", {
-      method: "POST", headers: headers(token), body: JSON.stringify({ cpf, senha, unidade }),
+      method: "POST", body: JSON.stringify({ cpf, senha, unidade }),
     }));
   },
-  async revogar(id: string, token: string) {
+  async revogar(id: string) {
     return lerVinculo(await requisitar<unknown>(`/mtr/sigor/conexao/${encodeURIComponent(id)}/revogar/`, {
-      method: "POST", headers: headers(token), body: "{}",
+      method: "POST", body: "{}",
     }));
   },
 };

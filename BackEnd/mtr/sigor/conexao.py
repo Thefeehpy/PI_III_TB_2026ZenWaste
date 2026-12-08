@@ -11,7 +11,8 @@ from django.utils.decorators import method_decorator
 from rest_framework import serializers
 from rest_framework.response import Response
 
-from mtr.models import ConexaoSIGOR, OperadorMTR
+from empresas.models import Empresa
+from mtr.models import ConexaoSIGOR
 from mtr.serializers import ContratoMTR
 from mtr.servicos_mvp import ErroMTR
 from mtr.views import LimiteSessaoOperador, VisaoMTR
@@ -44,13 +45,6 @@ def configurada():
         return False
 
 
-def operador_individual(visao):
-    op = visao.operador(None)
-    if not op.usuario_id:
-        raise ErroMTR("PESSOA_INDIVIDUAL_NECESSARIA", "Entre com sua conta pessoal para conectar ao SIGOR.", 403)
-    return op
-
-
 def dto(c):
     return {"id": str(c.pk), "unidade": c.unidade, "verificada_em": c.verificada_em.isoformat(),
             "estado": "REVOGADA" if c.revogada_em else "VERIFICADA", "autoriza_emissao": False}
@@ -63,11 +57,11 @@ class EntradaConexao(ContratoMTR):
 
 
 @sensitive_variables()
-def autenticar_e_salvar(empresa, op, dados):
+def autenticar_e_salvar(empresa, dados):
     if not configurada():
         raise ErroMTR("CONEXAO_INDISPONIVEL", "Conexão SIGOR indisponível neste ambiente. Contate o responsável pelo servidor.", 503)
     # Cifra ANTES da chamada; se a chave estiver inválida, não acessa a rede.
-    carga = {"empresa": empresa.pk, "operador": op.pk, "unidade": dados["unidade"],
+    carga = {"empresa": empresa.pk, "operador": None, "unidade": dados["unidade"],
              "cpfCnpj": dados["cpf"], "senha": dados["senha"]}
     cifrada = cofre().encrypt(json.dumps(carga, ensure_ascii=False).encode()).decode("ascii")
     try:
@@ -86,10 +80,9 @@ def autenticar_e_salvar(empresa, op, dados):
     except Exception:
         raise ErroMTR("CONEXAO_NAO_CONFIRMADA", "Não foi possível confirmar o acesso ao SIGOR. Confira CPF, senha, unidade e a disponibilidade do ambiente.", 502) from None
     with transaction.atomic():
-        atual = OperadorMTR.objects.select_for_update().filter(pk=op.pk, empresa=empresa, ativo=True, usuario__is_active=True).first()
-        if not atual or atual.usuario_id != op.usuario_id:
-            raise ErroMTR("OPERADOR_INDISPONIVEL", "Identifique o responsável novamente.", 403)
-        c, _ = ConexaoSIGOR.objects.update_or_create(empresa=empresa, operador=atual, unidade=dados["unidade"],
+        if not Empresa.objects.select_for_update().filter(pk=empresa.pk, ativo=True).exists():
+            raise ErroMTR("EMPRESA_INDISPONIVEL", "Entre novamente na empresa para conectar ao SIGOR.", 403)
+        c, _ = ConexaoSIGOR.objects.update_or_create(empresa=empresa, operador=None, unidade=dados["unidade"],
             defaults={"segredo_cifrado": cifrada, "verificada_em": timezone.now(), "revogada_em": None})
         return dto(c)
 
@@ -100,32 +93,28 @@ class ConexaoSIGORView(VisaoMTR):
 
     def get(self, request):
         dados = {"disponivel": configurada(), "ambiente": "HOMOLOGACAO", "conexoes": [], "autoriza_emissao": False}
-        if request.headers.get("X-MTR-Actor-Token"):
-            op = operador_individual(self)
-            dados["conexoes"] = [dto(c) for c in ConexaoSIGOR.objects.filter(empresa=self.empresa, operador=op, revogada_em__isnull=True).order_by("unidade")]
+        dados["conexoes"] = [dto(c) for c in ConexaoSIGOR.objects.filter(empresa=self.empresa, operador__isnull=True, revogada_em__isnull=True).order_by("unidade")]
         return Response(dados, headers={"Cache-Control": "no-store"})
 
     @sensitive_variables()
     def post(self, request):
         if not request.is_secure() and not settings.DEBUG:
             raise ErroMTR("HTTPS_NECESSARIO", "Use uma conexão HTTPS para informar o acesso ao SIGOR.", 400)
-        op = operador_individual(self)
         entrada = EntradaConexao(data=request.data)
         if not entrada.is_valid():
             # DRF não ecoa valores; mensagem única evita incluir entrada sensível.
             raise ErroMTR("DADOS_CONEXAO_INVALIDOS", "Informe CPF com 11 dígitos, senha e código de unidade válido.", 400)
-        return Response(autenticar_e_salvar(self.empresa, op, entrada.validated_data), headers={"Cache-Control": "no-store"})
+        return Response(autenticar_e_salvar(self.empresa, entrada.validated_data), headers={"Cache-Control": "no-store"})
 
 
 class RevogarConexaoSIGORView(VisaoMTR):
     def post(self, request, id):
-        op = operador_individual(self)
         if request.data:
             raise ErroMTR("PARAMETRO_INVALIDO", "Esta ação não recebe dados adicionais.", 400)
         with transaction.atomic():
-            c = ConexaoSIGOR.objects.select_for_update().filter(pk=id, empresa=self.empresa, operador=op).first()
+            c = ConexaoSIGOR.objects.select_for_update().filter(pk=id, empresa=self.empresa, operador__isnull=True).first()
             if not c:
-                raise ErroMTR("NAO_ENCONTRADO", "Conexão não encontrada para este responsável.", 404)
+                raise ErroMTR("NAO_ENCONTRADO", "Conexão não encontrada para esta empresa.", 404)
             c.segredo_cifrado = ""
             c.revogada_em = c.revogada_em or timezone.now()
             c.save(update_fields=["segredo_cifrado", "revogada_em"])

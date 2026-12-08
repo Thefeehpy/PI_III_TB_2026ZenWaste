@@ -158,7 +158,7 @@ export function PainelMTROperacional({ empresaId, empresaNome, abrirLegado }: { 
   }
   function campo(nome: string, label: string) { return <label className="block text-sm" key={nome} htmlFor={`op-${nome}`}>{label}<Input id={`op-${nome}`} value={String(dados[nome] ?? "")} onChange={e => setDados(d => ({ ...d, [nome]: e.target.value }))} aria-invalid={!!pendencias[nome]} /></label>; }
   const etapaVisual = etapa === 1 && conferindo ? 0 : etapa;
-  if (conexaoAberta) return <ConexaoSIGOR empresa={empresaNome || r?.empresa.razao_social || "Empresa da sessão atual"} pessoa={pessoa} registrar={setPessoa} voltar={() => setConexaoAberta(false)} />;
+  if (conexaoAberta) return <ConexaoSIGOR empresa={empresaNome || r?.empresa.razao_social || "Empresa da sessão atual"} voltar={() => setConexaoAberta(false)} />;
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8 md:pt-0">
     <header className="flex flex-wrap items-center justify-between gap-5 rounded-[28px] border border-primary/20 bg-primary/10 p-6"><div><h1 ref={foco} tabIndex={-1} className="font-display text-2xl font-semibold outline-none md:text-3xl">MTR Inteligente</h1><p className="mt-2 text-sm text-muted-foreground">Confira a operação antes de preparar o manifesto.</p></div><div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={bloqueado} onClick={() => setConexaoAberta(true)}><Link2 className="mr-2 size-4" />Conexão SIGOR</Button><span className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">Homologação · ambiente de teste</span></div></header>
 
