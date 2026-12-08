@@ -1,5 +1,6 @@
 import { ArrowLeft, Link2 } from "lucide-react";
 import { ConexaoSIGOR } from "./ConexaoSIGOR";
+import { preencherDadosFicticios, removerCodigosFicticios, temDadosFicticios } from "./dados-ficticios";
 import { EnvioSIGORHML } from "./EnvioSIGORHML";
 import { StatusConexaoSIGOR } from "./StatusConexaoSIGOR";
 import { ConferirOperacaoMTR, ParticipantesAmbientaisMTR } from "./ConferirOperacaoMTR";
@@ -135,6 +136,19 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
       setBusy(false);
     }
   }
+  function usarDadosFicticios() {
+    if (!r || !contexto || r.frete_id || bloqueado || !editavel) return;
+    const exemplo = preencherDadosFicticios(dados, contexto);
+    setDados(exemplo.dados); setContexto(exemplo.contexto);
+    setPendencias({}); setErro("");
+    setAviso("Exemplo fictício aplicado aos campos vazios. Seus dados já preenchidos foram preservados. Confira os campos antes de salvar.");
+  }
+  function limparExemplo() {
+    if (!r || !contexto || r.frete_id || bloqueado || !editavel) return;
+    const limpos = removerCodigosFicticios(dados, contexto);
+    setDados(limpos.dados); setContexto(limpos.contexto); setPendencias({});
+    setAviso("Códigos fictícios removidos. Quantidade, participantes e códigos já substituídos foram preservados.");
+  }
   function campo(nome: string, label: string) { return <label className="block text-sm" key={nome} htmlFor={`op-${nome}`}>{label}<Input id={`op-${nome}`} value={String(dados[nome] ?? "")} onChange={e => setDados(d => ({ ...d, [nome]: e.target.value }))} aria-invalid={!!pendencias[nome]} /></label>; }
   const etapaVisual = etapa === 1 && conferindo ? 0 : etapa;
   if (conexaoAberta) return <ConexaoSIGOR empresa={empresaNome || r?.empresa.razao_social || "Empresa da sessão atual"} voltar={() => setConexaoAberta(false)} />;
@@ -155,6 +169,8 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
     {etapa === 1 && !historicoLocal && conferindo && r && <ConferirOperacaoMTR key={r.id} manifesto={r} bloqueado={bloqueado} continuar={() => setConferindo(false)} />}
     {etapa === 0 && <div className="space-y-4"><div className="space-y-2"><Button disabled={bloqueado} onClick={() => void executar("criar", k => api.criarParaEnvio(k))}>Novo MTR para enviar ao SIGOR</Button><p className="text-sm text-muted-foreground">Preencha os dados, aprove a revisão e confirme o envio ao SIGOR de homologação na última etapa.</p></div><FilaMTR reload={reload} bloqueado={bloqueado} abrir={id => void abrirManifesto(id)} excluir={item => void executar("excluir", k => api.excluir(item, k), item.rascunho_id!)} /></div>}
     {etapa === 1 && !historicoLocal && !conferindo && r && contexto && <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"><Card className="min-w-0 rounded-2xl"><CardHeader><CardTitle>Complete os dados ambientais</CardTitle></CardHeader><CardContent className="space-y-4"><p className="text-sm"><strong>{r.empresa.razao_social}</strong> · {mascara(r.empresa.cnpj)} · fonte: cadastro da empresa autenticada.</p><p className="text-sm text-muted-foreground">{r.frete_id ? "Pedido pago: confirme a unidade e a habilitação de cada participante. O papel de compradora não comprova habilitação como destinadora ambiental." : "Cenário independente: os três papéis usam a mesma empresa/unidade, por escolha explícita. Isso não comprova habilitação SIGOR."}</p><fieldset disabled={bloqueado || !editavel} className="space-y-4">
+      {!r.frete_id && editavel && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4"><div className="space-y-1"><p className="text-sm font-medium">Precisa de um exemplo de preenchimento?</p><p className="text-xs text-muted-foreground">Preenche somente campos vazios. CNPJ, unidade e comprovantes são preservados.</p></div><Button type="button" variant="outline" onClick={usarDadosFicticios}>Usar dados fictícios</Button></div>}
+      {temDadosFicticios(dados) && <div role="status" className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm"><p>Este exemplo contém códigos fictícios. Para enviar ao SIGOR de homologação, substitua-os por códigos válidos, confira a unidade e anexe os comprovantes. O preenchimento não salva, revisa ou envia o MTR automaticamente.</p>{!r.frete_id && editavel && <Button type="button" variant="outline" onClick={limparExemplo}>Remover códigos fictícios</Button>}</div>}
       <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-medium">Unidades e identificação dos participantes</summary><div className="mt-4">{r.frete_id ? <div className="grid gap-3 md:grid-cols-3">{([ ["gerador", "Geradora"], ["transportador", "Transportadora"], ["destinador", "Destinadora"] ] as const).map(([prefixo, nome]) => <div key={prefixo} className="space-y-3 rounded-xl border p-3">{campo(`${prefixo}_cnpj`, `${nome} · CNPJ`)}{campo(`${prefixo}_unidade`, `${nome} · unidade SIGOR`)}</div>)}</div> : <>
       <div className="grid gap-3 md:grid-cols-3">{["Geradora", "Transportadora", "Destinadora"].map(p => <label key={p} className="text-sm">{p}<select aria-label={p} className="mt-1 min-h-10 w-full rounded-lg border bg-background p-2"><option>{r.empresa.razao_social} · mesma empresa</option></select></label>)}</div>
       <label className="block text-sm">Unidade SIGOR dos três papéis<Input value={String(dados.gerador_unidade || "")} onChange={e => setDados(d => ({ ...d, gerador_unidade: e.target.value, transportador_unidade: e.target.value, destinador_unidade: e.target.value }))} /></label>

@@ -38,6 +38,29 @@ class CriacaoEnvioHMLTeste(TransactionTestCase):
         self.assertFalse(x.data['contexto']['dados_simulados'])
         self.assertIsNone(x.data['despacho'])
 
+    def test_exemplo_pode_ser_salvo_sem_virar_simulacao_e_nao_autoriza_revisao_hml(self):
+        with patch('urllib.request.build_opener', side_effect=AssertionError('SEM REDE')) as rede:
+            r = self.criar_envio().data
+            exemplo = self.entrada(r)
+            exemplo['contexto']['dados_simulados'] = False
+            exemplo['contexto']['fonte_catalogo'] = ''
+            exemplo['contexto']['evidencia_participantes'] = ''
+            exemplo['contexto']['evidencia_classificacao'] = ''
+            salvo = self.salvar(r, exemplo)
+            self.assertFalse(salvo['contexto']['dados_simulados'])
+            validacao = self.api.get(f'/api/mtr/rascunhos/{r["id"]}/validacao/')
+            self.assertEqual(validacao.status_code, 200, validacao.data)
+            self.assertFalse(validacao.data['valido_para_preparacao'])
+            for campo in ['resCodigoIbama', 'uniCodigo', 'traCodigo', 'tieCodigo', 'tiaCodigo', 'claCodigo', 'evidencia_participantes', 'evidencia_classificacao']:
+                self.assertIn(campo, validacao.data['pendencias'])
+            revisao = self.post(f'rascunhos/{r["id"]}/revisoes/', {'versao': salvo['versao'],
+                'confirmacoes': dict.fromkeys(['participantes', 'quantidade', 'classificacao', 'tratamento_destinador', 'sem_condicionais', 'ciencia_homologacao'], True)})
+            self.assertEqual(revisao.status_code, 422, revisao.data)
+        self.assertFalse(DespachoSIGOR.objects.exists())
+        self.assertFalse(RevisaoAmbientalSIGOR.objects.exists())
+        self.assertEqual(RascunhoMTR.objects.get(pk=r['id']).estado, 'RASCUNHO')
+        rede.assert_not_called()
+
     def test_simulacao_legada_exige_finalidade_explicita(self):
         self.assertTrue(self.criar()['contexto']['dados_simulados'])
 

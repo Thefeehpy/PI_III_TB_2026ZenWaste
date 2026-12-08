@@ -143,6 +143,32 @@ describe("Tela operacional com cliente simulado", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     await screen.findByText(/cadastro da empresa autenticada/);
   }
+  it("oferece exemplo opcional sem sobrescrever edição, unidades ou autorizar envio", async () => {
+    const salvar = vi.spyOn(operacionalMTR, "salvar").mockImplementation(async (r, dados, contexto) => lerManifestoOperacional({ ...r, versao: 2, dados, contexto }));
+    const validar = vi.spyOn(operacionalMTR, "validar");
+    const revisar = vi.spyOn(operacionalMTR, "revisar");
+    await abrirDados();
+    fireEvent.change(screen.getByLabelText("Quantidade expedida · decimal, sem conversão automática"), { target: { value: "3.500" } });
+    fireEvent.change(screen.getByLabelText("Unidade SIGOR dos três papéis"), { target: { value: "12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Usar dados fictícios" }));
+    expect(screen.getByLabelText("Quantidade expedida · decimal, sem conversão automática")).toHaveValue("3.500");
+    expect(screen.getByLabelText("Unidade SIGOR dos três papéis")).toHaveValue("12345");
+    expect(screen.getByRole("combobox", { name: /Código do resíduo/ })).toHaveValue("000001");
+    expect(screen.getByLabelText("Unidade de medida · código")).toHaveValue("9001");
+    expect(screen.getByText(/Este exemplo contém códigos fictícios/)).toBeInTheDocument();
+    expect(salvar).not.toHaveBeenCalled(); expect(validar).not.toHaveBeenCalled(); expect(revisar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar dados" }));
+    await waitFor(() => expect(salvar).toHaveBeenCalledOnce());
+    expect(salvar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gerador_cnpj: raw.empresa.cnpj, gerador_unidade: "12345", transportador_unidade: "12345", destinador_unidade: "12345", origem_codigo: "fixture_fase1a" }), expect.objectContaining({ dados_simulados: false, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "" }), expect.any(String));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Usar dados fictícios" })).toBeEnabled());
+    expect(screen.queryByText("Registro anterior · sem envio ao SIGOR")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Unidade de medida · código"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remover códigos fictícios" }));
+    expect(screen.getByRole("combobox", { name: /Código do resíduo/ })).toHaveValue("");
+    expect(screen.getByLabelText("Unidade de medida · código")).toHaveValue("3");
+    expect(screen.getByLabelText("Quantidade expedida · decimal, sem conversão automática")).toHaveValue("3.500");
+    expect(screen.getByLabelText("Unidade SIGOR dos três papéis")).toHaveValue("12345");
+  });
   it("salva a edição visível antes de validar e avança automaticamente", async () => {
     const salvar = vi.spyOn(operacionalMTR, "salvar").mockResolvedValue(lerManifestoOperacional({ ...raw, versao: 2, dados: { ...raw.dados, marQuantidade: "3.000" } }));
     const validar = vi.spyOn(operacionalMTR, "validar").mockResolvedValue({ valido: true, pendencias: {} });
@@ -270,6 +296,7 @@ describe("Tela operacional com cliente simulado", () => {
       expect(screen.queryByRole("button", { name: "Enviar ao SIGOR de homologação" })).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Natureza dos dados")).not.toBeInTheDocument();
       expect(screen.queryByText("Preencher exemplo fictício")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Usar dados fictícios" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Preparar MTR para homologação" }));
       expect(await screen.findByRole("button", { name: "Continuar para dados ambientais" })).toBeInTheDocument();
       expect(criar).toHaveBeenCalledOnce(); expect(simular).not.toHaveBeenCalled();

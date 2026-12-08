@@ -42,6 +42,11 @@ test("primeiro MTR abre, conecta e continua a preparação sem vínculo prévio"
   await page.getByRole('button', { name: 'Novo MTR para enviar ao SIGOR' }).click();
   await page.getByRole('button', { name: 'Continuar para dados ambientais' }).click();
   await expect(page.getByRole('heading', { name: 'Complete os dados ambientais' })).toBeVisible();
+  await page.getByRole('button', { name: 'Usar dados fictícios' }).click();
+  await expect(page.getByLabel('Quantidade expedida · decimal, sem conversão automática')).toHaveValue('2.000');
+  await expect(page.getByText(/Este exemplo contém códigos fictícios/)).toBeVisible();
+  await page.getByRole('button', { name: 'Remover códigos fictícios' }).click();
+  await expect(page.getByRole('combobox', { name: /Código do resíduo/ })).toHaveValue('');
   expect(acoes).toEqual(['POST /api/mtr/sigor/conexao/', 'POST /api/mtr/rascunhos/']);
   expect(erros).toEqual([]);
 });
