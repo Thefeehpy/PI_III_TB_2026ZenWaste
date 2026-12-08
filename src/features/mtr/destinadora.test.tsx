@@ -6,7 +6,7 @@ import { ErroApi } from "@/services/cliente-http";
 import { servicoMTR } from "./servico";
 
 vi.mock("./StatusConexaoSIGOR", () => ({ StatusConexaoSIGOR: () => <span>SIGOR conectado</span> }));
-vi.mock("./ConexaoSIGOR", () => ({ ConexaoSIGOR: () => <p>Conexão da empresa</p> }));
+vi.mock("./ConexaoSIGOR", () => ({ ConexaoSIGOR: ({ voltar }: { voltar: () => void }) => <button onClick={voltar}>Continuar no MTR</button> }));
 vi.mock("./ResponsavelMTR", () => ({ ResponsavelMTR: ({ registrar }: { registrar: (p: unknown) => void }) => <button onClick={() => registrar({ token: "ATOR-FICTICIO", nome: "Pessoa Fictícia" })}>Identificar responsável verificado</button> }));
 const unidade: UnidadeAmbiental = { vinculo_id: "v1", unidade: 99001, papel: "DESTINADOR" };
 const p = { nome: "Empresa Fictícia", documento: "00000000000001", unidade: 99001 };
@@ -22,7 +22,7 @@ export const fixtureRecebimento: Recebimento = {
 let r: Recebimento;
 beforeEach(() => {
   sessionStorage.clear(); r = structuredClone(fixtureRecebimento);
-  vi.spyOn(api, "perfis").mockResolvedValue([unidade]);
+  vi.spyOn(api, "perfis").mockResolvedValue({ unidades: [unidade], preparacao_geradora_disponivel: true });
   vi.spyOn(api, "listar").mockImplementation(async () => ({ resultados: [r], conhecidos: [] }));
   vi.spyOn(api, "tratamentos").mockResolvedValue([{ codigo: 4, descricao: "Original" }, { codigo: 17, descricao: "Alternativo" }]);
   vi.spyOn(api, "consultar").mockImplementation(async () => r);
@@ -42,21 +42,47 @@ it("abre diretamente destinadora quando for o único perfil", async () => {
   expect(screen.queryByText("Geradora existente preservada")).not.toBeInTheDocument();
 });
 it("alterna perfis mantendo a geradora existente", async () => {
-  vi.mocked(api.perfis).mockResolvedValue([unidade, { ...unidade, papel: "GERADOR", vinculo_id: "g1" }]);
+  vi.mocked(api.perfis).mockResolvedValue({ unidades: [unidade, { ...unidade, papel: "GERADOR", vinculo_id: "g1" }], preparacao_geradora_disponivel: true });
   montar(); expect(await screen.findByText("Geradora existente preservada")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Destinadora" }));
   expect(await screen.findByText("MTR Inteligente · Destinadora")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Geradora" }));
   expect(screen.getByText("Geradora existente preservada")).toBeInTheDocument();
 });
-it("nenhum perfil não libera conteúdo por seleção visual", async () => {
-  vi.mocked(api.perfis).mockResolvedValue([]); montar();
+it("sem perfis nem capacidade de preparação não libera conteúdo por seleção visual", async () => {
+  vi.mocked(api.perfis).mockResolvedValue({ unidades: [], preparacao_geradora_disponivel: false }); montar();
   expect(await screen.findByText(/Nenhum perfil ambiental habilitado/)).toBeInTheDocument();
   expect(screen.queryByText("Geradora existente preservada")).not.toBeInTheDocument();
   expect(api.listar).not.toHaveBeenCalled();
 });
+it("primeiro MTR pode ser preparado sem inventar perfil ou unidade ambiental", async () => {
+  vi.mocked(api.perfis).mockResolvedValue({ unidades: [], preparacao_geradora_disponivel: true }); montar();
+  expect(await screen.findByText("Geradora existente preservada")).toBeInTheDocument();
+  expect(screen.queryByText(/Nenhum perfil ambiental habilitado/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Geradora" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Destinadora" })).not.toBeInTheDocument();
+  expect(api.listar).not.toHaveBeenCalled();
+  expect(api.consultar).not.toHaveBeenCalled();
+});
+it("voltar da conexão atualiza capacidades sem conceder papel ambiental", async () => {
+  vi.mocked(api.perfis).mockResolvedValueOnce({ unidades: [], preparacao_geradora_disponivel: false })
+    .mockResolvedValue({ unidades: [], preparacao_geradora_disponivel: true }); montar();
+  fireEvent.click(await screen.findByRole("button", { name: "Conexão SIGOR" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continuar no MTR" }));
+  expect(await screen.findByText("Geradora existente preservada")).toBeInTheDocument();
+  expect(api.perfis).toHaveBeenCalledTimes(2);
+  expect(api.listar).not.toHaveBeenCalled();
+});
+it("destinadora mantém sua unidade e pode abrir somente a preparação da geradora", async () => {
+  montar(); await screen.findByText("MTR Inteligente · Destinadora");
+  fireEvent.click(screen.getByRole("button", { name: "Preparar MTR" }));
+  expect(screen.getByText("Geradora existente preservada")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Geradora" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Destinadora" }));
+  expect(await screen.findByText("MTR Inteligente · Destinadora")).toBeInTheDocument();
+});
 it("mostra somente geradora quando não há autorização de destinadora", async () => {
-  vi.mocked(api.perfis).mockResolvedValue([{ ...unidade, papel: "GERADOR" }]); montar();
+  vi.mocked(api.perfis).mockResolvedValue({ unidades: [{ ...unidade, papel: "GERADOR" }], preparacao_geradora_disponivel: false }); montar();
   expect(await screen.findByText("Geradora existente preservada")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Destinadora" })).not.toBeInTheDocument();
 });
@@ -121,7 +147,7 @@ it("MOCK permanece identificado no histórico como sem confirmação governament
   expect(screen.queryByRole("button", { name: "Confirmar recebimento no SIGOR" })).not.toBeInTheDocument();
 });
 it("mudar unidade desmonta o recebimento da unidade anterior", async () => {
-  vi.mocked(api.perfis).mockResolvedValue([unidade, { ...unidade, unidade: 99002, vinculo_id: "v2" }]);
+  vi.mocked(api.perfis).mockResolvedValue({ unidades: [unidade, { ...unidade, unidade: 99002, vinculo_id: "v2" }], preparacao_geradora_disponivel: true });
   await abrir(); fireEvent.change(screen.getByLabelText("Unidade destinadora"), { target: { value: "v2" } });
   expect(screen.queryByText("Conferir recebimento · MTR 123456789")).not.toBeInTheDocument();
   await waitFor(() => expect(api.listar).toHaveBeenCalledWith("v2", "", expect.any(AbortSignal)));

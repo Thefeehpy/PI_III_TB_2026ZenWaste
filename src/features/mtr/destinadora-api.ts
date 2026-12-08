@@ -1,6 +1,7 @@
 import { requisitar } from "@/services/cliente-http";
 
 export type UnidadeAmbiental = { vinculo_id: string; unidade: number; papel: "GERADOR" | "DESTINADOR" };
+export type PerfisAmbientais = { unidades: UnidadeAmbiental[]; preparacao_geradora_disponivel: boolean };
 type Participante = { documento: string; unidade: number; nome: string };
 export type ResiduoRecebimento = { indice: number; resCodigoIbama: string; descricao: string; marQuantidade: string; marQuantidadeRecebida: string | null; uniCodigo: number; uniDescricao: string; traCodigo: number; traDescricao: string; tieCodigo: number; tieDescricao: string; tiaCodigo: number; tiaDescricao: string; claCodigo: number; claDescricao: string };
 export type ConferenciaRecebimento = { data: string; motorista: string; placa: string; observacoes: string; itens: { indice: number; quantidade: string; tratamento: number; justificativa: string }[] };
@@ -27,10 +28,11 @@ export const destinadoraAPI = {
     if (!Array.isArray(v.itens)) throw new Error("Catálogo indisponível.");
     return v.itens.map(raw => { const t = objeto(raw); if (!Number.isInteger(t.codigo) || typeof t.descricao !== "string") throw new Error("Tratamento incompatível."); return t as { codigo: number; descricao: string }; });
   },
-  async perfis(signal?: AbortSignal) {
+  async perfis(signal?: AbortSignal): Promise<PerfisAmbientais> {
     const v = objeto(await requisitar("/mtr/sigor/perfis-ambientais/", { signal }));
-    if (v.ambiente !== "HOMOLOGACAO" || !Array.isArray(v.unidades)) throw new Error("Perfis ambientais indisponíveis.");
-    return v.unidades.map(raw => { const u = objeto(raw); if (!Number.isInteger(u.unidade) || typeof u.vinculo_id !== "string" || !["GERADOR", "DESTINADOR"].includes(String(u.papel))) throw new Error("Unidade ambiental incompatível."); return u as UnidadeAmbiental; });
+    if (v.ambiente !== "HOMOLOGACAO" || !Array.isArray(v.unidades) || (v.preparacao_geradora_disponivel !== undefined && typeof v.preparacao_geradora_disponivel !== "boolean")) throw new Error("Perfis ambientais indisponíveis.");
+    const unidades = v.unidades.map(raw => { const u = objeto(raw); if (!Number.isInteger(u.unidade) || typeof u.vinculo_id !== "string" || !["GERADOR", "DESTINADOR"].includes(String(u.papel))) throw new Error("Unidade ambiental incompatível."); return u as UnidadeAmbiental; });
+    return { unidades, preparacao_geradora_disponivel: v.preparacao_geradora_disponivel === true };
   },
   async listar(vinculo: string, busca: string, signal?: AbortSignal): Promise<ListaDestinadora> {
     const v = objeto(await requisitar(`${base}/recebimentos/?vinculo_id=${encodeURIComponent(vinculo)}&busca=${encodeURIComponent(busca)}`, { signal }));

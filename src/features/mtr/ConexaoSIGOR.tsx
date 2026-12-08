@@ -46,6 +46,7 @@ export function ConexaoSIGOR({ empresa, voltar }: {
     <header className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-primary/20 bg-primary/10 p-6"><div><h1 className="font-display text-2xl font-semibold md:text-3xl">Conexão SIGOR</h1><p className="mt-2 text-sm text-muted-foreground">Conecte sua conta e retome a preparação do MTR.</p></div><span className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-foreground">Homologação · SIGOR HML</span></header>
     {erro && <div role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm">{erro}<Button variant="link" disabled={busy || carregando} onClick={() => setRetry(v => v + 1)}>Atualizar conexão</Button></div>}
     {aviso && <p role="status" className="rounded-xl bg-primary/10 p-4 text-sm">{aviso}</p>}
+    {estado?.conexoes.some(c => c.estado === "VERIFICADA") && <Button disabled={busy} onClick={voltar}>Continuar no MTR</Button>}
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <section className="min-w-0 space-y-5 rounded-2xl border bg-card p-5 md:p-6" aria-labelledby="sigor-acesso">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="sigor-acesso" className="text-2xl font-semibold">Dados de acesso</h2><span className="rounded-full bg-muted px-3 py-1 text-xs">{carregando ? "Consultando…" : estado?.conexoes.length ? "Acesso verificado" : "Não conectado"}</span></div>

@@ -139,6 +139,33 @@ class DestinadoraTeste(TransactionTestCase):
             cpf_cnpj=self.empresa.cnpj, unidade=99001, simulado=False, evidencia_sha256='b'*64)
         self.assertEqual({x['papel'] for x in self.api.get('/api/mtr/sigor/perfis-ambientais/').data['unidades']}, {'GERADOR', 'DESTINADOR'})
 
+    def test_primeiro_mtr_pode_ser_preparado_sem_outorgar_vinculo_ou_envio(self):
+        from mtr.models import OperadorMTR, RascunhoMTR
+        cliente = self.cliente(self.outra)
+        vinculos = VinculoAmbientalSIGOR.objects.count()
+        operadores = OperadorMTR.objects.count()
+        r = cliente.get('/api/mtr/sigor/perfis-ambientais/')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data['preparacao_geradora_disponivel'])
+        self.assertEqual(r.data['unidades'], [])
+        self.assertFalse(r.data['autoriza_envio'])
+        # A preparação já era permitida pela sessão empresarial. Ela deve
+        # continuar acessível antes de autenticar e revisar os participantes.
+        criado = cliente.post('/api/mtr/rascunhos/', {'tipo': 'HOMOLOGACAO_INDEPENDENTE'},
+            format='json', HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+        self.assertEqual(criado.status_code, 201, criado.data)
+        rascunho = RascunhoMTR.objects.get(pk=criado.data['id'])
+        self.assertFalse(rascunho.contexto['dados_simulados'])
+        self.assertEqual(VinculoAmbientalSIGOR.objects.count(), vinculos)
+        self.assertEqual(OperadorMTR.objects.count(), operadores)
+        self.assertFalse(ConexaoSIGOR.objects.filter(empresa=self.outra).exists())
+        self.assertEqual(PortaFalsa.chamadas, 0)
+        self.assertEqual(PortaFalsa.consultar_chamadas, 0)
+
+    def test_preparacao_exige_sessao_da_empresa(self):
+        from rest_framework.test import APIClient
+        self.assertEqual(APIClient().get('/api/mtr/sigor/perfis-ambientais/').status_code, 401)
+
     def test_geradora_preserva_preparacao_por_aprovacao_de_piloto_sem_poder_global(self):
         VinculoAmbientalSIGOR.objects.create(empresa=self.empresa, operador=self.op, papel='GERADOR',
             cpf_cnpj=self.empresa.cnpj, unidade=99001, simulado=False, evidencia_sha256='b'*64)

@@ -1,5 +1,51 @@
 import { test, expect } from "@playwright/test";
 
+test("primeiro MTR abre, conecta e continua a preparação sem vínculo prévio", async ({ page }) => {
+  const acoes: string[] = []; const erros: string[] = [];
+  page.on("pageerror", e => erros.push(e.message));
+  const conexao = { id: 'c1', unidade: 99001, estado: 'VERIFICADA', verificada_em: '2026-12-08T12:00:00Z', autoriza_emissao: false };
+  let conectado = false;
+  const r = { id: 'r1', tipo: 'HOMOLOGACAO_INDEPENDENTE', ambiente: 'HOMOLOGACAO', frete_id: null,
+    empresa: { id: 1, cnpj: '00000000000001', razao_social: 'Empresa fictícia' }, versao: 1, estado: 'RASCUNHO', criado_em: '2026-12-08T12:00:00Z',
+    dados: { gerador_cnpj: '00000000000001', transportador_cnpj: '00000000000001', destinador_cnpj: '00000000000001' },
+    contexto: { dados_simulados: false, descricoes: {}, fonte_catalogo: '', evidencia_participantes: '', evidencia_classificacao: '', licencas_ficticias_homologacao: false },
+    revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: 'Ainda não emitido.' }, emissao_real_habilitada: false };
+  await page.route('**/*', async route => {
+    const req = route.request(); const url = new URL(req.url());
+    if (!['127.0.0.1', 'localhost'].includes(url.hostname)) return route.abort();
+    if (url.pathname === '/__mtr_primeiro_mock') return route.fulfill({ contentType: 'text/html', body: '<html><body><div id="root"></div><script type="module">import R from "/@react-refresh";R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>t=>t;window.__vite_plugin_react_preamble_installed__=true;import("/tests/mtr/destinadora-harness.tsx");</script></body></html>' });
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    let data: unknown;
+    if (req.method() !== 'GET') acoes.push(`${req.method()} ${url.pathname}`);
+    if (url.pathname.endsWith('/perfis-ambientais/')) data = { ambiente: 'HOMOLOGACAO', unidades: [], preparacao_geradora_disponivel: true, autoriza_envio: false };
+    else if (url.pathname.endsWith('/conexao/')) {
+      if (req.method() === 'POST') { conectado = true; data = conexao; }
+      else data = { disponivel: true, ambiente: 'HOMOLOGACAO', conexoes: conectado ? [conexao] : [], autoriza_emissao: false };
+    } else if (url.pathname.endsWith('/painel/')) data = { resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } };
+    else if (url.pathname.endsWith('/catalogos/')) data = { ambiente: 'MOCK', aprovado_ambientalmente: false, residuos: [], unidades: [], tratamentos: [], estados: [], acondicionamentos: [], classes: [], fonte: 'Fixture do teste', referencia_operador: { registros: 0, origem: 'TESTE', sha256: 'a'.repeat(64) }, simulado: true };
+    else if (url.pathname.endsWith('/rascunhos/') && req.method() === 'POST') {
+      expect(req.postDataJSON()).toEqual({ tipo: 'HOMOLOGACAO_INDEPENDENTE', finalidade: 'ENVIO_SIGOR_HML' }); data = r;
+    } else if (url.pathname.endsWith('/validar/')) data = { valido: false, pendencias: {} };
+    else if (url.pathname.endsWith('/r1/')) data = r;
+    else throw new Error(`Requisição inesperada no teste: ${req.method()} ${url.pathname}`);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+  });
+  await page.goto('/__mtr_primeiro_mock');
+  await expect(page.getByRole('button', { name: 'Novo MTR para enviar ao SIGOR' })).toBeVisible();
+  await page.getByRole('button', { name: 'Conexão SIGOR', exact: true }).click();
+  await page.getByLabel('CPF ou CNPJ de acesso ao SIGOR').fill('00000000000001');
+  await page.getByLabel('Senha do SIGOR').fill('SENHA-FICTICIA');
+  await page.getByLabel('Código da unidade').fill('99001');
+  await page.getByRole('button', { name: 'Verificar e conectar' }).click();
+  await expect(page.getByLabel('Senha do SIGOR')).toHaveValue('');
+  await page.getByRole('button', { name: 'Continuar no MTR' }).click();
+  await page.getByRole('button', { name: 'Novo MTR para enviar ao SIGOR' }).click();
+  await page.getByRole('button', { name: 'Continuar para dados ambientais' }).click();
+  await expect(page.getByRole('heading', { name: 'Complete os dados ambientais' })).toBeVisible();
+  expect(acoes).toEqual(['POST /api/mtr/sigor/conexao/', 'POST /api/mtr/rascunhos/']);
+  expect(erros).toEqual([]);
+});
+
 for (const viewport of [{ width: 1440, height: 1050 }, { width: 390, height: 844 }]) {
   test(`destinadora consulta, confere, revisa e recebe em MOCK ${viewport.width}px`, async ({ page }, info) => {
     await page.setViewportSize(viewport);

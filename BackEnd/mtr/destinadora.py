@@ -38,6 +38,9 @@ def perfis(empresa):
     q = q.filter(Q(papel='GERADOR') | Q(operador__verificado_homologacao=True))
     return {'ambiente': 'HOMOLOGACAO', 'unidades': [{'vinculo_id': str(v.pk), 'unidade': v.unidade,
         'papel': v.papel} for v in q.order_by('papel', 'unidade', '-criado_em')],
+        # A sessão empresarial já pode preparar um manifesto. Os vínculos são
+        # conferidos na revisão; exigi-los aqui impediria o primeiro MTR.
+        'preparacao_geradora_disponivel': True,
         'origem': 'VINCULO_AMBIENTAL_COM_EVIDENCIA', 'autoriza_envio': False}
 
 

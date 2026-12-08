@@ -29,7 +29,8 @@ it("permite conectar pela sessão da empresa sem exigir identificação individu
 it("envia acesso somente sob comando e limpa a senha após sucesso", async () => {
   estado();
   const conectar = vi.spyOn(conexaoSIGOR, "conectar").mockResolvedValue(vinculo);
-  render(<ConexaoSIGOR empresa="Empresa teste" voltar={vi.fn()} />);
+  const voltar = vi.fn();
+  render(<ConexaoSIGOR empresa="Empresa teste" voltar={voltar} />);
   await waitFor(() => expect(screen.getByLabelText("Senha do SIGOR")).toBeEnabled());
   fireEvent.change(screen.getByLabelText("CPF ou CNPJ de acesso ao SIGOR"), { target: { value: "00.000.000/0000-01" } });
   fireEvent.change(screen.getByLabelText("Senha do SIGOR"), { target: { value: " SENHA-FICTICIA " } });
@@ -39,6 +40,8 @@ it("envia acesso somente sob comando e limpa a senha após sucesso", async () =>
   await screen.findByText("Acesso verificado");
   expect(conectar).toHaveBeenCalledExactlyOnceWith("00000000000001", " SENHA-FICTICIA ", 12345);
   expect(screen.getByLabelText("Senha do SIGOR")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Continuar no MTR" }));
+  expect(voltar).toHaveBeenCalledOnce();
 });
 
 it("falha de autenticação limpa senha e não cria estado conectado", async () => {
@@ -50,6 +53,7 @@ it("falha de autenticação limpa senha e não cria estado conectado", async () 
   await screen.findByRole("alert");
   expect(screen.getByLabelText("Senha do SIGOR")).toHaveValue("");
   expect(screen.getByText("Não conectado")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar no MTR" })).not.toBeInTheDocument();
 });
 
 it("permite o CPF do usuário SIGOR sem login pessoal adicional do ZenWaste", async () => {
