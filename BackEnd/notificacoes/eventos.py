@@ -59,3 +59,12 @@ def mtr_alterado(sender, instance, created, raw=False, **kwargs):
         "Há uma atualização no manifesto da empresa.",
         f"/dashboard/mtr?rascunho={instance.rascunho_id}",
     )
+
+
+@receiver(post_save, sender='mtr.EventoRecebimentoMTR')
+def recebimento_alterado(sender, instance, created, raw=False, **kwargs):
+    if not created or raw or instance.acao not in {'CONSULTADO', 'RESULTADO_REGISTRADO', 'CONCILIACAO_RESULTADO'}:
+        return
+    registrar_evento(instance, [instance.recebimento.empresa_id], 'Recebimento MTR atualizado',
+        'Confira a situação ambiental do recebimento da sua unidade.',
+        f'/dashboard/mtr?recebimento={instance.recebimento_id}')

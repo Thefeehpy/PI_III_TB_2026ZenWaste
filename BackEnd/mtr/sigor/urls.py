@@ -3,8 +3,18 @@ from mtr.sigor import http as v
 from mtr.sigor.http_leituras import PDFEnsaioIndependente
 from mtr.sigor.conexao import ConexaoSIGORView, RevogarConexaoSIGORView
 from mtr.sigor.envio_interface import EstadoEnvioInterface, PreparacaoEnvioInterface, EnvioInterface, ConsultaEnvioInterface
+from mtr import destinadora_views as dest
 
 urlpatterns=[
+    path('perfis-ambientais/', dest.PerfisAmbientais.as_view()),
+    path('destinadora/recebimentos/', dest.ListaRecebimentos.as_view()),
+    path('destinadora/consultar/', dest.ConsultaManifesto.as_view()),
+    path('destinadora/tratamentos/', dest.TratamentosRecebimento.as_view()),
+    path('destinadora/recebimentos/<uuid:id>/', dest.DetalheRecebimento.as_view()),
+    path('destinadora/recebimentos/<uuid:id>/revisar/', dest.RevisaoRecebimento.as_view()),
+    path('destinadora/recebimentos/<uuid:id>/preparar/', dest.IntencaoRecebimento.as_view()),
+    path('destinadora/recebimentos/<uuid:id>/enviar/', dest.EnvioRecebimento.as_view()),
+    path('destinadora/recebimentos/<uuid:id>/conciliar/', dest.ConciliacaoRecebimento.as_view()),
     path('conexao/', ConexaoSIGORView.as_view()),
     path('conexao/<uuid:id>/revogar/', RevogarConexaoSIGORView.as_view()),
     path('rascunhos/<uuid:id>/envio-hml/', EstadoEnvioInterface.as_view()),

@@ -367,3 +367,43 @@ class ConcessaoEmissaoSIGOR(RegistroImutavelMTR):
     criada_em = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(valida_ate__gt=models.F('valida_desde')), name='mtr_concessao_janela_valida')]
+
+
+class RecebimentoDestinadora(models.Model):
+    """API13/14: identidade ambiental independente da compra e da emissão local."""
+    ESTADOS = ['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'VALIDADO',
+               'AGUARDANDO_AUTORIZACAO', 'ENVIANDO', 'CONFIRMADO', 'SIMULADO',
+               'FALHA_VALIDACAO', 'INDETERMINADO', 'EM_CONCILIACAO']
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    empresa = models.ForeignKey('empresas.Empresa', on_delete=models.PROTECT)
+    vinculo = models.ForeignKey(VinculoAmbientalSIGOR, on_delete=models.PROTECT)
+    unidade = models.PositiveIntegerField()
+    numero = models.CharField(max_length=32)
+    original = models.JSONField()
+    original_sha256 = models.CharField(max_length=64)
+    dados = models.JSONField(default=dict)
+    versao = models.PositiveIntegerField(default=1)
+    estado = models.CharField(max_length=30, default='AGUARDANDO_CONFERENCIA')
+    revisao = models.JSONField(default=dict)
+    revisao_sha256 = models.CharField(max_length=64, blank=True)
+    operador = models.ForeignKey(OperadorMTR, null=True, on_delete=models.PROTECT)
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    resultado = models.JSONField(default=dict)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['empresa', 'unidade', 'numero'], name='mtr_dest_numero_unico'),
+            models.CheckConstraint(condition=models.Q(tentativas__lte=1, versao__gte=1, unidade__gte=1), name='mtr_dest_limites'),
+            models.CheckConstraint(condition=models.Q(estado__in=['AGUARDANDO_CONFERENCIA', 'EM_CONFERENCIA', 'VALIDADO', 'AGUARDANDO_AUTORIZACAO', 'ENVIANDO', 'CONFIRMADO', 'SIMULADO', 'FALHA_VALIDACAO', 'INDETERMINADO', 'EM_CONCILIACAO']), name='mtr_dest_estado'),
+        ]
+
+
+class EventoRecebimentoMTR(RegistroImutavelMTR):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recebimento = models.ForeignKey(RecebimentoDestinadora, on_delete=models.PROTECT, related_name='eventos')
+    operador = models.ForeignKey(OperadorMTR, null=True, on_delete=models.PROTECT)
+    acao = models.CharField(max_length=40)
+    detalhes = models.JSONField(default=dict)
+    criado_em = models.DateTimeField(auto_now_add=True)

@@ -8,6 +8,7 @@ import { SeletorResiduo } from "./SeletorResiduo";
 import { ResponsavelMTR } from "./ResponsavelMTR";
 import type { ResponsavelMTR as Identificacao } from "./servico";
 import { PainelMTROperacional } from "./PainelMTROperacional";
+import { AreaAmbientalMTR } from "./AreaAmbientalMTR";
 import { lerIntencao, lerRascunho, novaChaveMTR, resultadoIncerto, servicoMTR as api, type CampoMTR, type CatalogosMTR, type DadosAmbientais, type IntencaoMTR, type OperacaoMTR, type RascunhoMTR } from "./servico";
 
 const etapas = ["Operação", "Pré-preenchimento", "Dados ambientais", "Revisão e simulação"];
@@ -17,7 +18,7 @@ Object.assign(nomes, { uniCodigo: "Unidade de medida (MOCK)", traCodigo: "Tratam
 
 export default function PaginaMTR() {
   const { user, sessionVersion } = useAuth();
-  return <EntradaMTR key={`${user?.id}:${sessionVersion}`} empresaId={user?.id || ""} empresaNome={user?.razaoSocial || "Empresa atual"} />;
+  return <AreaAmbientalMTR key={`${user?.id}:${sessionVersion}`} empresaId={user?.id || ""} empresaNome={user?.razaoSocial || "Empresa atual"}><EntradaMTR empresaId={user?.id || ""} empresaNome={user?.razaoSocial || "Empresa atual"} /></AreaAmbientalMTR>;
 }
 
 function EntradaMTR({ empresaId, empresaNome }: { empresaId: string; empresaNome: string }) {

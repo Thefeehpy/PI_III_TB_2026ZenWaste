@@ -17,7 +17,7 @@ const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO
 const pronto: EstadoEnvioHML = { ambiente: "HOMOLOGACAO", habilitado: true, pendencias: [], versao: 2,
   conexao_id: "c1", conexao_verificada_em: "2026-12-07T12:00:00Z", despacho_id: "d1", payload_sha256: hash,
   revisao_sha256: hash, referencia: "ZWHM-TESTE", consulta_disponivel: false };
-const pessoa = { token: "ATOR-FICTICIO", nome: "Pessoa fictícia" };
+const pessoa = { token: "ATOR-FICTICIO", nome: "Pessoa fictícia", matricula: "" };
 function props() { return { r: lerManifestoOperacional(raw), pessoa, bloqueado: false,
   executar: vi.fn(), atualizar: vi.fn(), falha: vi.fn(), conectar: vi.fn() }; }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

@@ -22,6 +22,12 @@ def contar_pendencias(empresa, token_operador=""):
             divergencias__pk__isnull=False, divergencias__resolvida_em__isnull=True),
     ).distinct()
     resultado = {"coletas": coletas.count(), "fretes": fretes.count()}
+    from mtr.destinadora import vinculos_permitidos
+    from mtr.models import RecebimentoDestinadora
+    unidades = vinculos_permitidos(empresa, 'DESTINADOR').filter(
+        operador__verificado_homologacao=True).values('unidade')
+    resultado['mtr'] = RecebimentoDestinadora.objects.filter(empresa=empresa,
+        unidade__in=unidades, original__situacao__iexact='Ativo').exclude(estado__in=['CONFIRMADO', 'SIMULADO']).count()
     if token_operador:
         from mtr.models import RascunhoMTR
         from mtr.servicos_mvp import ErroMTR, exigir_operador
@@ -36,7 +42,7 @@ def contar_pendencias(empresa, token_operador=""):
             estados.append("RASCUNHO")
         if operador.pode_autorizar:
             estados.append("APROVADO")
-        resultado["mtr"] = RascunhoMTR.objects.filter(
+        resultado["mtr"] += RascunhoMTR.objects.filter(
             empresa=empresa, excluido_em__isnull=True, frete__isnull=False, estado__in=estados,
         ).count()
     return resultado
