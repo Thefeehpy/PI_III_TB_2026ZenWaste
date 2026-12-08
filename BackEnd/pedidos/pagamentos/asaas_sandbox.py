@@ -1,10 +1,13 @@
 """Adapter FIN-04 para Pix via Checkout hospedado Asaas em sandbox."""
 
 from datetime import datetime, timezone as datetime_timezone
+from base64 import b64encode
 from decimal import Decimal, InvalidOperation
 import hmac
 from hashlib import sha256
 import json
+from pathlib import Path
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -24,16 +27,45 @@ from .contratos import ConsultaAdapter, ErroFIN02, contexto as contexto_tentativ
 
 
 ASAAS_API_BASE_URL = "https://api-sandbox.asaas.com/v3"
-ASAAS_CHECKOUT_URL = "https://asaas.com/checkoutSession/show"
+ASAAS_CHECKOUT_URL = "https://sandbox.asaas.com/checkoutSession/show"
 ASAAS_APPLICATION_REF = "zenwaste-asaas-pix-sandbox-v1"
 MAX_PAGINAS_COBRANCA = 10
 TIMEOUT_SEGUNDOS = 8
 SITUACOES_PAGAS = {"CONFIRMED", "RECEIVED"}
+TAMANHO_MAXIMO_RESPOSTA = 262_144
 
 
 class RecursoAsaasDesconhecido(ErroFIN02):
     def __init__(self):
         super().__init__("ASAAS_SESSAO_SEM_ID_PERSISTIDO")
+
+
+def wallet_id_conta(resultado):
+    carteiras = resultado.get("data")
+    if (resultado.get("object") != "list" or resultado.get("hasMore") is not False
+            or not isinstance(carteiras, list) or len(carteiras) != 1):
+        raise ErroFIN02("ASAAS_CARTEIRA_NAO_IDENTIFICADA")
+    carteira = carteiras[0]
+    identificador = carteira.get("id") if isinstance(carteira, dict) and carteira.get("object") == "wallet" else None
+    if not isinstance(identificador, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identificador):
+        raise ErroFIN02("ASAAS_CARTEIRA_NAO_IDENTIFICADA")
+    return identificador
+
+
+def url_checkout_sandbox(checkout_id):
+    if not isinstance(checkout_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", checkout_id):
+        raise ErroFIN02("ASAAS_ID_CHECKOUT_INVALIDO")
+    return f"{ASAAS_CHECKOUT_URL}/{checkout_id}"
+
+
+def referencia_cobranca_confere(pagamento, checkout_id, referencia_externa):
+    referencia = pagamento.get("externalReference")
+    sessao = pagamento.get("checkoutSession")
+    if referencia in (None, ""):
+        # O Sandbox pode omitir a referência na cobrança gerada pelo checkout.
+        # Nesse caso, a leitura do próprio pagamento deve trazer a sessão exata.
+        return sessao == checkout_id
+    return referencia == referencia_externa and sessao in (None, checkout_id)
 
 
 class _SemRedirecionamento(HTTPRedirectHandler):
@@ -54,10 +86,25 @@ def _requisicao_json(chave, metodo, caminho, *, payload=None, query=None):
         with build_opener(_SemRedirecionamento).open(requisicao, timeout=TIMEOUT_SEGUNDOS) as resposta:
             if resposta.status < 200 or resposta.status >= 300:
                 raise ErroFIN02("ASAAS_API_INDISPONIVEL")
-            dados = json.loads(resposta.read().decode("utf-8"))
+            bruto = resposta.read(TAMANHO_MAXIMO_RESPOSTA + 1)
+            if len(bruto) > TAMANHO_MAXIMO_RESPOSTA:
+                raise ErroFIN02("ASAAS_RESPOSTA_INVALIDA")
+            dados = json.loads(bruto.decode("utf-8"))
     except ErroFIN02:
         raise
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+    except HTTPError as erro:
+        if erro.code == 400 and metodo == "POST" and caminho == "/checkouts":
+            try:
+                bruto = erro.read(TAMANHO_MAXIMO_RESPOSTA + 1)
+                dados = json.loads(bruto) if len(bruto) <= TAMANHO_MAXIMO_RESPOSTA else None
+            except (OSError, ValueError, RecursionError):
+                dados = None
+            erros = dados.get("errors") if isinstance(dados, dict) else None
+            if (isinstance(erros, list) and erros
+                    and all(isinstance(item, dict) and item.get("code") == "invalid_object" for item in erros)):
+                raise ErroFIN02("ASAAS_OBJETO_CHECKOUT_RECUSADO") from None
+        raise ErroFIN02("ASAAS_API_INDISPONIVEL") from None
+    except (URLError, TimeoutError, OSError, ValueError):
         # Não propaga corpo de erro nem credenciais para a API/logs do ZenWaste.
         raise ErroFIN02("ASAAS_API_INDISPONIVEL") from None
     if not isinstance(dados, dict):
@@ -137,7 +184,7 @@ class AsaasPixSandbox:
 
     def _validar_conta(self):
         resultado = self._api("GET", "/wallets/")
-        if resultado.get("walletId") != self.wallet_id:
+        if wallet_id_conta(resultado) != self.wallet_id:
             raise ErroFIN02("ASAAS_CONTA_RECEBEDORA_DIVERGENTE")
 
     def _checkout_id(self, contexto):
@@ -153,9 +200,9 @@ class AsaasPixSandbox:
         return recurso.identificador
 
     def _sessao(self, contexto, checkout_id):
+        url = url_checkout_sandbox(checkout_id)
         recurso = RecursoFinanceiro(TipoRecursoFinanceiro.SESSAO, checkout_id, self._proveniencia())
         estado = EstadoFinanceiro(contexto, SituacaoFinanceira.SESSAO_CRIADA, "asaas_checkout_criado")
-        url = f"{ASAAS_CHECKOUT_URL}?id={quote(checkout_id, safe='')}"
         return SessaoCheckout(estado, recurso, url)
 
     def criar_sessao(self, contexto):
@@ -182,15 +229,15 @@ class AsaasPixSandbox:
             "items": [{
                 "name": f"Material do pedido {contexto.obrigacao.pedido_id[:8]}",
                 "description": "Pagamento somente do material; frete separado.",
+                "imageBase64": b64encode(Path(__file__).with_name("asaas_item_sandbox.png").read_bytes()).decode("ascii"),
                 "quantity": 1,
                 "value": float(Decimal(contexto.obrigacao.valor_centavos) / 100),
             }],
         }
         resposta = self._api("POST", "/checkouts", payload=payload)
-        checkout_id = resposta.get("id")
-        if not isinstance(checkout_id, str) or not 1 <= len(checkout_id) <= 128 or checkout_id.strip() != checkout_id:
-            raise ErroFIN02("ASAAS_RESPOSTA_INVALIDA")
-        return self._sessao(contexto, checkout_id)
+        # A sessão já foi criada. Guarde o ID retornado e monte o link no host
+        # Sandbox conhecido para que a recuperação use o mesmo recurso.
+        return self._sessao(contexto, resposta.get("id"))
 
     def recuperar_sessao(self, contexto):
         return self._sessao(contexto, self._checkout_id(contexto))
@@ -252,6 +299,22 @@ class AsaasPixSandbox:
                 raise ErroFIN02("ASAAS_PAGINACAO_INVALIDA")
         raise ErroFIN02("ASAAS_PAGINACAO_LIMITE")
 
+    def _instante_sessao_sem_cobranca(self, contexto, checkout_id):
+        from pedidos.models import RegistroFinanceiro, RecursoPagamento
+
+        sessao = RecursoPagamento.objects.filter(
+            tentativa_id=contexto.tentativa_id, tipo=TipoRecursoFinanceiro.SESSAO.value,
+            identificador=checkout_id, provedor=self.provedor, ambiente=self.ambiente,
+            conta_recebedora_ref=self.wallet_id, aplicacao_ref=self.application_ref,
+        ).first()
+        if sessao is None:
+            raise RecursoAsaasDesconhecido()
+        # Reaproveita o instante já registrado na primeira leitura desse estado.
+        instante_anterior = RegistroFinanceiro.objects.filter(
+            recurso=sessao, tentativa_id=contexto.tentativa_id, tipo="observacao", dados__situacao="pendente",
+        ).order_by("criado_em", "pk").values_list("dados__ocorrido_em", flat=True).first()
+        return datetime.fromisoformat(instante_anterior) if instante_anterior else sessao.criado_em
+
     def _consultar_checkout(self, contexto, checkout_id, *, exigir_pagamento=False):
         self._validar_conta()
         pagamentos = self._listar_cobrancas(checkout_id=checkout_id)
@@ -262,7 +325,8 @@ class AsaasPixSandbox:
         sessao = RecursoFinanceiro(TipoRecursoFinanceiro.SESSAO, checkout_id, self._proveniencia())
         if not pagamentos:
             observacao = ObservacaoPagamento(contexto.correlacao, sessao, SituacaoFinanceira.PENDENTE,
-                "asaas_sem_cobranca", "BRL", contexto.obrigacao.valor_centavos, timezone.now())
+                "asaas_sem_cobranca", "BRL", contexto.obrigacao.valor_centavos,
+                self._instante_sessao_sem_cobranca(contexto, checkout_id))
             return ConsultaAdapter(observacao, revisao=1, completo=True, recurso_origem=sessao,
                 pagadora_id=contexto.obrigacao.empresa_pagadora_id)
 
@@ -281,7 +345,7 @@ class AsaasPixSandbox:
         recurso = RecursoFinanceiro(TipoRecursoFinanceiro.PAYMENT, payment_id, self._proveniencia())
         referencia = pagamento.get("externalReference")
         correlacao = contexto.correlacao
-        if referencia != contexto.referencia_externa:
+        if not referencia_cobranca_confere(pagamento, checkout_id, contexto.referencia_externa):
             # O motor de conciliaÃ§Ã£o persiste a divergÃªncia e impede a baixa de estoque.
             from dataclasses import replace
             correlacao = replace(correlacao, referencia_externa=referencia if isinstance(referencia, str) else "asaas-sem-referencia")

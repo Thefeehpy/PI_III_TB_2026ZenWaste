@@ -83,6 +83,17 @@ describe("cliente hospedado e intenção", () => {
     expect(() => destinoCheckout({ ...t, expira_em: new Date(0).toISOString() }, "A")).toThrow();
     expect(() => destinoCheckout({ ...t, conciliacao_pendente: true }, "A")).toThrow();
   });
+  it("abre somente o checkout Asaas Sandbox vinculado ao recurso da tentativa", async () => {
+    const { t } = await sessao();
+    const id = "131ca662-56c8-4479-b5b3-fd61a413fce7";
+    const url = `https://sandbox.asaas.com/checkoutSession/show/${id}`;
+    const asaas = { ...t, modo: "ASAAS_PIX_SANDBOX" as const, checkout_url: url, checkout_resource_id: id };
+    expect(destinoCheckout(asaas)).toBe(url);
+    for (const checkout_url of [url.replace("sandbox.asaas.com", "asaas.com"), url + "?id=" + id,
+      url.replace(id, "outra-sessao"), url.replace("https://", "http://")]) {
+      expect(() => destinoCheckout({ ...asaas, checkout_url })).toThrow("URL_INVALIDA");
+    }
+  });
   it("produção não permite nem URL local de demonstração", async () => {
     const { t } = await sessao(); vi.stubEnv("DEV", false); vi.stubEnv("MODE", "production");
     expect(() => destinoCheckout(t, "A")).toThrow();

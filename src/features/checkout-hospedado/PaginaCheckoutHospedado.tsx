@@ -130,7 +130,7 @@ function Fluxo({ cliente, empresa, identidade, demo = false, acompanhando = fals
   };
   const titulos = {
     aguardando: "Aguardando pagamento", conciliacao: "Pagamento em conciliação",
-    confirmado: demo ? "Confirmado pelo serviço simulado" : t?.modo === "ASAAS_PIX_SANDBOX" ? "Pagamento Pix confirmado pelo Asaas" : "Pagamento MOCK confirmado pelo servidor",
+    confirmado: demo ? "Confirmado pelo serviço simulado" : t?.modo === "ASAAS_PIX_SANDBOX" ? "Material pago" : "Pagamento MOCK confirmado pelo servidor",
     expirado: "Sessão expirada",
   };
   return <CheckoutShell step={simulador ? 2 : acompanhando ? 3 : 1} steps={passos}
