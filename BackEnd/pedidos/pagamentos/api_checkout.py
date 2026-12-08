@@ -32,7 +32,7 @@ CONFLITOS = {
 INDETERMINADOS = {
     "RESULTADO_INDETERMINADO", "DESPACHO_EM_ANDAMENTO", "AGUARDAR_RETRY",
     "DESPACHO_EXIGE_REVISAO_MANUAL", "SESSAO_DIVERGENTE", "CONCILIACAO_EXIGE_REVISAO",
-    "RECURSO_MOCK_DESCONHECIDO",
+    "RECURSO_MOCK_DESCONHECIDO", "ASAAS_OBJETO_CHECKOUT_RECUSADO",
 }
 
 
@@ -162,8 +162,8 @@ def sessao(pedido, tentativa, revisao, agora):
     if redirecionar and tentativa.modo == "MOCK":
         checkout_url = f"/checkout/hospedado/pedido/{pedido.pk}/simulador/{tentativa.pk}"
     elif redirecionar and tentativa.modo == "ASAAS_PIX_SANDBOX":
-        from urllib.parse import quote
-        checkout_url = f"https://asaas.com/checkoutSession/show?id={quote(recurso_sessao.identificador, safe='')}"
+        from .asaas_sandbox import url_checkout_sandbox
+        checkout_url = url_checkout_sandbox(recurso_sessao.identificador)
     else:
         checkout_url = None
     return {

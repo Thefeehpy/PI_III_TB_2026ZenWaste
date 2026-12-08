@@ -90,10 +90,9 @@ export function destinoCheckout(t: SessaoCheckout, empresaDemo?: string, origem 
     return u.pathname;
   }
   if (t.modo === "ASAAS_PIX_SANDBOX") {
-    if (u.protocol !== "https:" || u.origin !== "https://asaas.com"
-        || u.pathname !== "/checkoutSession/show" || !u.searchParams.get("id")
-        || [...u.searchParams.keys()].join() !== "id"
-        || !t.checkout_resource_id || u.searchParams.get("id") !== t.checkout_resource_id) throw new ErroCheckout("URL_INVALIDA");
+    if (u.origin !== "https://sandbox.asaas.com" || u.search
+        || !t.checkout_resource_id || !/^[A-Za-z0-9_-]{1,128}$/.test(t.checkout_resource_id)
+        || u.pathname !== `/checkoutSession/show/${t.checkout_resource_id}`) throw new ErroCheckout("URL_INVALIDA");
     return u.href;
   }
   if (u.protocol !== "https:" || u.origin !== "https://www.mercadopago.com.br" || !u.pathname.startsWith("/checkout/")) throw new ErroCheckout("URL_INVALIDA");

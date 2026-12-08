@@ -40,13 +40,19 @@ def _reservar(tentativa_id, operacao, agora, snapshot_esperado=None):
                 raise ErroFIN02("SNAPSHOT_COMERCIAL_ALTERADO")
             validar_condicoes_comerciais(pedido)
             validar_reserva(pedido, produto, anuncio, agora)
-        recuperar = d.tentativas > 0
+        recusa_asaas = (
+            operacao == "criar" and t.modo == "ASAAS_PIX_SANDBOX"
+            and d.estado == "indeterminado" and d.codigo_erro == "ASAAS_OBJETO_CHECKOUT_RECUSADO"
+            and not t.recursos_financeiros.exists() and not t.confirmacao_id
+        )
+        recuperar = d.tentativas > 0 and not recusa_asaas
         d.tentativas += 1
         d.estado = "enviando"
         d.lease_token = uuid.uuid4()
         d.lease_ate = agora + timedelta(seconds=LEASE_SEGUNDOS)
         d.proxima_tentativa_em = None
-        d.save(update_fields=["tentativas", "estado", "lease_token", "lease_ate", "proxima_tentativa_em"])
+        d.codigo_erro = ""
+        d.save(update_fields=["tentativas", "estado", "lease_token", "lease_ate", "proxima_tentativa_em", "codigo_erro"])
         registrar(t, "auditoria", {"codigo": "DESPACHO_RESERVADO", "operacao": operacao,
                                    "numero": d.tentativas, "lease": str(d.lease_token)})
         return d, d.lease_token, contexto(t), recuperar
