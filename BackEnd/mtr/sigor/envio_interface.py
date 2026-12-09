@@ -96,6 +96,7 @@ def conferir_preparo(r):
         if d.estado != 'PREPARADA' or d.tentativas:
             raise negar('TENTATIVA_EXISTENTE', 'Já existe uma tentativa. Consulte o resultado no SIGOR; não repita o envio.')
         despacho.conferir(d, r.empresa)
+    operacional.exigir_ausencia_resultado_pendente(r.empresa, r.dados.get('gerador_unidade'), excluir=d.pk if d else None)
     return rev, c, d
 
 
@@ -128,7 +129,7 @@ def preparar(empresa, id, entrada, op):
         raise negar('CONFIRMACAO_NECESSARIA', 'Confira a revisão atual antes de preparar o envio.')
     if existente:
         return operacional.detalhe(r), 200
-    operacional.exigir_ausencia_resultado_pendente(empresa)
+    operacional.exigir_ausencia_resultado_pendente(empresa, r.dados.get('gerador_unidade'))
     id_d = uuid4()
     ref = 'ZWHM' + b32encode(id_d.bytes).decode().rstrip('=')
     wire = json_wire(construir_payload(rev.snapshot['dados'], rev.snapshot['responsavel']['nome'],
@@ -209,9 +210,7 @@ def enviar(empresa, id, entrada, op, chave):
                 or entrada['conexao_verificada_em'] != c.verificada_em.isoformat()
                 or entrada['confirmar_envio'] is not True):
             raise negar('CONFIRMACAO_DIVERGENTE', 'Atualize e confira o manifesto e a conexão antes de confirmar o envio.')
-        if DespachoSIGOR.objects.filter(rascunho__empresa=empresa,
-                estado__in=['EM_DESPACHO', 'INDETERMINADA']).exclude(pk=d.pk).exists():
-            raise negar('RESULTADO_INDETERMINADO', 'Consulte a tentativa pendente antes de outro envio.')
+        operacional.exigir_ausencia_resultado_pendente(empresa, r.dados.get('gerador_unidade'), excluir=d.pk)
         worker = uuid4()
         digest_conexao = sha256(c.segredo_cifrado.encode()).hexdigest()
         d.trabalhador = worker

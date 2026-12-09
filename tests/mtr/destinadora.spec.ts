@@ -20,11 +20,11 @@ test("primeiro MTR abre, conecta e continua a preparação sem vínculo prévio"
     if (url.pathname.endsWith('/perfis-ambientais/')) data = { ambiente: 'HOMOLOGACAO', unidades: [], preparacao_geradora_disponivel: true, autoriza_envio: false };
     else if (url.pathname.endsWith('/conexao/')) {
       if (req.method() === 'POST') { conectado = true; data = conexao; }
-      else data = { disponivel: true, ambiente: 'HOMOLOGACAO', conexoes: conectado ? [conexao] : [], autoriza_emissao: false };
+      else data = { disponivel: true, ambiente: 'HOMOLOGACAO', conexoes: conectado ? [conexao, { ...conexao, id: 'c2', unidade: 99002 }] : [], autoriza_emissao: false };
     } else if (url.pathname.endsWith('/painel/')) data = { resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } };
     else if (url.pathname.endsWith('/catalogos/')) data = { ambiente: 'MOCK', aprovado_ambientalmente: false, residuos: [], unidades: [], tratamentos: [], estados: [], acondicionamentos: [], classes: [], fonte: 'Fixture do teste', referencia_operador: { registros: 0, origem: 'TESTE', sha256: 'a'.repeat(64) }, simulado: true };
     else if (url.pathname.endsWith('/rascunhos/') && req.method() === 'POST') {
-      expect(req.postDataJSON()).toEqual({ tipo: 'HOMOLOGACAO_INDEPENDENTE', finalidade: 'ENVIO_SIGOR_HML' }); data = r;
+      expect(req.postDataJSON()).toEqual({ tipo: 'HOMOLOGACAO_INDEPENDENTE', finalidade: 'ENVIO_SIGOR_HML', unidade_geradora: 99001 }); data = r;
     } else if (url.pathname.endsWith('/validar/')) data = { valido: false, pendencias: {} };
     else if (url.pathname.endsWith('/r1/')) data = r;
     else throw new Error(`Requisição inesperada no teste: ${req.method()} ${url.pathname}`);
@@ -39,6 +39,9 @@ test("primeiro MTR abre, conecta e continua a preparação sem vínculo prévio"
   await page.getByRole('button', { name: 'Verificar e conectar' }).click();
   await expect(page.getByLabel('Senha do SIGOR')).toHaveValue('');
   await page.getByRole('button', { name: 'Continuar no MTR' }).click();
+  await expect(page.getByLabel('Unidade geradora do novo MTR')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Novo MTR para enviar ao SIGOR' })).toBeDisabled();
+  await page.getByLabel('Unidade geradora do novo MTR').selectOption('99001');
   await page.getByRole('button', { name: 'Novo MTR para enviar ao SIGOR' }).click();
   await page.getByRole('button', { name: 'Continuar para dados ambientais' }).click();
   await expect(page.getByRole('heading', { name: 'Complete os dados ambientais' })).toBeVisible();

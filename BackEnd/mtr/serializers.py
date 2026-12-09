@@ -13,6 +13,7 @@ class CriacaoRascunhoMTR(ContratoMTR):
     tipo=serializers.ChoiceField(choices=['HOMOLOGACAO_INDEPENDENTE'],required=False)
     cenario=serializers.ChoiceField(choices=['MTR05B_HOMOLOGACAO'],required=False)
     finalidade=serializers.ChoiceField(choices=['SIMULACAO_LOCAL','ENVIO_SIGOR_HML'],required=False)
+    unidade_geradora=serializers.IntegerField(min_value=1,max_value=2147483647,required=False)
     def validate(self,attrs):
         if ('frete_id' in attrs)==('tipo' in attrs):
             raise serializers.ValidationError('Selecione um frete existente ou o cenário independente de homologação.')
@@ -20,6 +21,8 @@ class CriacaoRascunhoMTR(ContratoMTR):
             raise serializers.ValidationError('Cenário proposto disponível somente na preparação independente.')
         if 'finalidade' in attrs and (attrs.get('tipo')!='HOMOLOGACAO_INDEPENDENTE' or 'cenario' in attrs):
             raise serializers.ValidationError('Finalidade explícita disponível somente para um novo rascunho independente, sem cenário assistido.')
+        if 'unidade_geradora' in attrs and (attrs.get('tipo')!='HOMOLOGACAO_INDEPENDENTE' or 'cenario' in attrs or attrs.get('finalidade', 'ENVIO_SIGOR_HML')!='ENVIO_SIGOR_HML'):
+            raise serializers.ValidationError('Seleção de unidade disponível somente na preparação independente para envio HML.')
         return attrs
 
 

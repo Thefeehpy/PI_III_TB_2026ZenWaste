@@ -68,7 +68,7 @@ class PortaFalsa(TransporteInterfaceHML):
             self.antes()
         autorizar()
         type(self).chamadas += 1
-        assert DespachoSIGOR.objects.get().tentativas == 1
+        assert DespachoSIGOR.objects.get(payload_wire=wire).tentativas == 1
         assert ReciboMTR.objects.filter(operacao__startswith='sigor-interface:').exists()
         if self.falhar:
             raise TimeoutError('SEGREDO-NAO-PUBLICAR')
@@ -107,14 +107,57 @@ class EnvioInterfaceHMLTeste(TransactionTestCase):
         return (client or self.api).get(f'/api/mtr/sigor/rascunhos/{(r or self.r)["id"]}/envio-hml/')
 
     def preparar(self):
+        chamadas_antes = PortaFalsa.chamadas
         estado = self.status().data
         self.assertTrue(estado['habilitado'], estado)
         x = self.post(f'sigor/rascunhos/{self.r["id"]}/envio-hml/preparar/', {
             'versao': self.r['versao'], 'revisao_sha256': estado['revisao_sha256'], 'confirmar_preparacao': True})
         self.assertEqual(x.status_code, 201, x.data)
         self.r = x.data
-        self.assertEqual(PortaFalsa.chamadas, 0)
+        self.assertEqual(PortaFalsa.chamadas, chamadas_antes)
         return self.status().data
+
+    def aprovar_na_unidade(self, unidade):
+        x = self.post('rascunhos/', {'tipo': 'HOMOLOGACAO_INDEPENDENTE', 'unidade_geradora': unidade})
+        self.assertEqual(x.status_code, 201, x.data)
+        entrada = self.entrada(x.data, real=True)
+        entrada['dados'].update({p+'_unidade': str(unidade) for p in ['gerador', 'transportador', 'destinador']})
+        r = self.salvar(x.data, entrada)
+        x = self.post(f'rascunhos/{r["id"]}/revisoes/', {'versao': r['versao'], 'confirmacoes': dict.fromkeys(
+            ['participantes', 'quantidade', 'classificacao', 'tratamento_destinador', 'sem_condicionais', 'ciencia_homologacao'], True)})
+        self.assertEqual(x.status_code, 201, x.data)
+        return x.data
+
+    def test_inconclusiva_em_outra_unidade_nao_bloqueia_envio_e_nao_e_reenviada(self):
+        entrada = self.entrada_envio()
+        antigo_id = self.r['id']
+        PortaFalsa.falhar = True
+        self.assertEqual(self.enviar(entrada).status_code, 202)
+        anterior = DespachoSIGOR.objects.get(rascunho_id=antigo_id)
+        antes = (anterior.estado, anterior.referencia, anterior.tentativas, anterior.payload_wire)
+        self.conectar(self.empresa, 99002)
+        self.r = self.aprovar_na_unidade(99002)
+        PortaFalsa.falhar = False
+        self.assertEqual(self.enviar(self.entrada_envio()).status_code, 202)
+        self.assertEqual(DespachoSIGOR.objects.get(rascunho_id=self.r['id']).estado, 'CONFIRMADA')
+        anterior.refresh_from_db()
+        self.assertEqual((anterior.estado, anterior.referencia, anterior.tentativas, anterior.payload_wire), antes)
+        self.assertEqual(PortaFalsa.chamadas, 2)
+
+    def test_duas_preparacoes_mesma_unidade_nao_contornam_inconclusiva(self):
+        primeira = self.r
+        entrada_primeira = self.entrada_envio()
+        segunda = self.aprovar_na_unidade(99001)
+        self.r = segunda
+        entrada_segunda = self.entrada_envio()
+        self.r = primeira
+        PortaFalsa.falhar = True
+        self.assertEqual(self.enviar(entrada_primeira).status_code, 202)
+        self.r = segunda
+        self.assertFalse(self.status().data['habilitado'])
+        resposta = self.enviar(entrada_segunda)
+        self.assertEqual(resposta.status_code, 409, resposta.data)
+        self.assertEqual(PortaFalsa.chamadas, 1)
 
     def entrada_envio(self):
         estado = self.preparar()

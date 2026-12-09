@@ -14,21 +14,47 @@ CAMPOS = {'gerador_cnpj','gerador_unidade','transportador_cnpj','transportador_u
 CONFIRMACOES = {'participantes','quantidade','classificacao','tratamento_destinador','sem_condicionais','ciencia_homologacao'}
 
 
-def exigir_ausencia_resultado_pendente(empresa):
-    # Chamado após o lock empresarial do comando; não contornar um claim com outra referência.
-    if DespachoSIGOR.objects.filter(rascunho__empresa=empresa,rascunho__frete__isnull=True,
-                                  estado__in=['EM_DESPACHO','INDETERMINADA']).exists():
-        raise s.ErroMTR('RESULTADO_INDETERMINADO','Reconcilie a tentativa anterior antes de criar outro manifesto ou referência.')
+def exigir_ausencia_resultado_pendente(empresa, unidade=None, excluir=None):
+    # Chamado sob lock empresarial. Unidade desconhecida continua bloqueando tudo;
+    # outra geradora não deve impedir operações de uma unidade distinta.
+    alvo = inteiro(unidade) if unidade is not None else None
+    pendentes = DespachoSIGOR.objects.filter(rascunho__empresa=empresa,
+        estado__in=['EM_DESPACHO', 'INDETERMINADA']).select_related('revisao', 'rascunho')
+    if excluir is not None:
+        pendentes = pendentes.exclude(pk=excluir)
+    for pendente in pendentes:
+        try:
+            anterior = inteiro(pendente.revisao.snapshot['vinculos']['GERADOR']['unidade'])
+            if inteiro(pendente.rascunho.dados['gerador_unidade']) != anterior:
+                anterior = None
+        except (ValueError, KeyError, TypeError):
+            anterior = None
+        if alvo is not None and anterior is not None and alvo != anterior:
+            continue
+        raise s.ErroMTR('RESULTADO_INDETERMINADO',
+            f'Reconcilie a tentativa pendente da unidade {anterior} antes de outra emissão nessa unidade.' if anterior else
+            'Reconcilie a tentativa anterior antes de criar outro manifesto ou referência.',
+            rascunho_id=str(pendente.rascunho_id), unidade_pendente=str(anterior) if anterior is not None else '')
 
 
 def criar(empresa, dados):
-    s.checar_campos(dados, {'tipo', 'finalidade'})
+    s.checar_campos(dados, {'tipo', 'finalidade', 'unidade_geradora'})
     finalidade = dados.get('finalidade', 'ENVIO_SIGOR_HML')
     if finalidade not in {'SIMULACAO_LOCAL', 'ENVIO_SIGOR_HML'}:
         raise s.ErroMTR('FINALIDADE_INVALIDA', 'Escolha simulação local ou envio ao SIGOR de homologação.', 400)
-    exigir_ausencia_resultado_pendente(empresa)
+    unidade = dados.get('unidade_geradora')
+    if unidade is not None:
+        unidade = inteiro(unidade)
+        from mtr.models import ConexaoSIGOR
+        if finalidade != 'ENVIO_SIGOR_HML' or not ConexaoSIGOR.objects.filter(empresa=empresa,
+                operador__isnull=True, unidade=unidade, revogada_em__isnull=True).exists():
+            raise s.ErroMTR('CONEXAO_SIGOR_NECESSARIA', 'Selecione uma unidade com conexão SIGOR ativa desta empresa.', 422)
+    exigir_ausencia_resultado_pendente(empresa, unidade)
+    identificacao = {p+'_cnpj':empresa.cnpj for p in ['gerador','transportador','destinador']}
+    if unidade is not None:
+        identificacao.update({p+'_unidade':str(unidade) for p in ['gerador','transportador','destinador']})
     r = RascunhoMTR.objects.create(empresa=empresa, frete=None, ambiente='HOMOLOGACAO',
-        dados={p+'_cnpj':empresa.cnpj for p in ['gerador','transportador','destinador']},
+        dados=identificacao,
         contexto={'dados_simulados':finalidade == 'SIMULACAO_LOCAL','descricoes':{},'fonte_catalogo':'','evidencia_participantes':'',
                   'evidencia_classificacao':'','licencas_ficticias_homologacao':False})
     s.evento(r,'homologacao_criada',origem='EMPRESA_AUTENTICADA',emissao_oficial=False,finalidade=finalidade)

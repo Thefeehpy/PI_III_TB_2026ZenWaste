@@ -1,7 +1,8 @@
 from uuid import uuid4
 from unittest.mock import patch
 from django.test import TransactionTestCase
-from mtr.models import DespachoSIGOR, RascunhoMTR, RevisaoAmbientalSIGOR
+from django.utils import timezone
+from mtr.models import DespachoSIGOR, RascunhoMTR, RevisaoAmbientalSIGOR, ConexaoSIGOR
 from mtr.serializers import CriacaoRascunhoMTR
 from . import test_operacional as fixtures
 
@@ -129,6 +130,49 @@ class CriacaoEnvioHMLTeste(TransactionTestCase):
         x = self.criar_envio()
         self.assertEqual(x.status_code, 409, x.data)
         self.assertEqual(RascunhoMTR.objects.count(), 1)
+
+    def test_outra_unidade_conectada_pode_preparar_sem_alterar_tentativa_anterior(self):
+        antigo = self.preparado()
+        self.post(f'sigor/despachos/{antigo["despacho"]["id"]}/executar-simulacao/', {'cenario': 'timeout'})
+        pendente = DespachoSIGOR.objects.get()
+        original = (pendente.estado, pendente.referencia, pendente.resumo, pendente.tentativas, pendente.payload_wire)
+        for unidade in [99001, 99002]:
+            ConexaoSIGOR.objects.create(empresa=self.empresa, unidade=unidade,
+                segredo_cifrado='FICTICIO-SEM-REDE', verificada_em=timezone.now())
+        novo = self.post('rascunhos/', {'tipo': 'HOMOLOGACAO_INDEPENDENTE',
+            'finalidade': 'ENVIO_SIGOR_HML', 'unidade_geradora': 99002})
+        self.assertEqual(novo.status_code, 201, novo.data)
+        for prefixo in ['gerador', 'transportador', 'destinador']:
+            self.assertEqual(novo.data['dados'][prefixo+'_unidade'], '99002')
+        bloqueado = self.post('rascunhos/', {'tipo': 'HOMOLOGACAO_INDEPENDENTE', 'unidade_geradora': 99001})
+        self.assertEqual(bloqueado.status_code, 409, bloqueado.data)
+        self.assertEqual(bloqueado.data['rascunho_id'], antigo['id'])
+        self.assertEqual(bloqueado.data['unidade_pendente'], '99001')
+        pendente.refresh_from_db()
+        self.assertEqual((pendente.estado, pendente.referencia, pendente.resumo, pendente.tentativas, pendente.payload_wire), original)
+
+    def test_unidade_sem_conexao_propria_ou_revogada_nao_libera_criacao(self):
+        from django.utils import timezone
+        ConexaoSIGOR.objects.create(empresa=self.outra, unidade=99002,
+            segredo_cifrado='FICTICIO', verificada_em=timezone.now())
+        body = {'tipo': 'HOMOLOGACAO_INDEPENDENTE', 'unidade_geradora': 99002}
+        self.assertEqual(self.post('rascunhos/', body).status_code, 422)
+        ConexaoSIGOR.objects.create(empresa=self.empresa, unidade=99002,
+            segredo_cifrado='FICTICIO', verificada_em=timezone.now(), revogada_em=timezone.now())
+        self.assertEqual(self.post('rascunhos/', body).status_code, 422)
+        self.assertFalse(RascunhoMTR.objects.exists())
+
+    def test_tentativa_legada_sem_unidade_comprovada_mantem_bloqueio_conservador(self):
+        from django.utils import timezone
+        r = RascunhoMTR.objects.create(empresa=self.empresa, ambiente='HOMOLOGACAO')
+        rev = RevisaoAmbientalSIGOR.objects.create(rascunho=r, operador=self.op, snapshot={}, resumo='a'*64)
+        DespachoSIGOR.objects.create(rascunho=r, revisao=rev, operador=self.op, referencia='LEGADO-TESTE',
+            payload_wire='[]', resumo='b'*64, estado='INDETERMINADA', tentativas=1,
+            trabalhador=uuid4(), iniciada_em=timezone.now(), limite_trabalhador=timezone.now())
+        ConexaoSIGOR.objects.create(empresa=self.empresa, unidade=99002, segredo_cifrado='FICTICIO', verificada_em=timezone.now())
+        x = self.post('rascunhos/', {'tipo': 'HOMOLOGACAO_INDEPENDENTE', 'unidade_geradora': 99002})
+        self.assertEqual(x.status_code, 409, x.data)
+        self.assertEqual(x.data['unidade_pendente'], '')
 
     def test_finalidade_nao_se_aplica_a_frete_ou_cenario_assistido(self):
         for body in [

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PainelMTROperacional } from "./PainelMTROperacional";
+import { conexaoSIGOR } from "./conexao-api";
 import { lerManifestoOperacional, operacionalMTR, rotuloProcessamento } from "./operacional-api";
 import { ErroApi } from "@/services/cliente-http";
 import { resultadoIncerto, servicoMTR } from "./servico";
@@ -142,6 +143,7 @@ it("aguarda a entrega comercial e bloqueia novo envio após recebimento inconclu
 
 describe("Tela operacional com cliente simulado", () => {
   function leituras() {
+    vi.spyOn(conexaoSIGOR, "consultar").mockResolvedValue({ disponivel: true, ambiente: "HOMOLOGACAO", conexoes: [], autoriza_emissao: false });
     vi.spyOn(operacionalMTR, "painel").mockResolvedValue({ resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } });
     vi.spyOn(operacionalMTR, "catalogos").mockResolvedValue({ residuos: [] } as never);
   }
@@ -153,6 +155,31 @@ describe("Tela operacional com cliente simulado", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Continuar para dados ambientais" }));
     await screen.findByText(/cadastro da empresa autenticada/);
   }
+  it("exige escolher entre conexões e informa a unidade na criação", async () => {
+    leituras();
+    vi.mocked(conexaoSIGOR.consultar).mockResolvedValue({ disponivel: true, ambiente: "HOMOLOGACAO", autoriza_emissao: false,
+      conexoes: [19349, 19322].map(unidade => ({ id: String(unidade), unidade, estado: "VERIFICADA", verificada_em: "2026-12-09T10:00:00Z", autoriza_emissao: false })) });
+    const criar = vi.spyOn(operacionalMTR, "criarParaEnvio").mockResolvedValue(lerManifestoOperacional(raw));
+    render(<PainelMTROperacional empresaId="1" />);
+    const seletor = await screen.findByLabelText("Unidade geradora do novo MTR");
+    expect(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" })).toBeDisabled();
+    fireEvent.change(seletor, { target: { value: "19322" } });
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
+    await screen.findByRole("button", { name: "Continuar para dados ambientais" });
+    expect(criar).toHaveBeenCalledWith(expect.any(String), 19322);
+  });
+  it("erro de tentativa pendente oferece abrir o manifesto original", async () => {
+    leituras();
+    const id = "78931079-868d-4052-a6b3-e1d85278e090";
+    vi.spyOn(operacionalMTR, "criarParaEnvio").mockRejectedValue(new ErroApi("Reconcilie a tentativa da unidade 19349.", 409,
+      { detalhes: { rascunho_id: id, unidade_pendente: 19349 } }));
+    const obter = vi.spyOn(operacionalMTR, "obter").mockResolvedValue(lerManifestoOperacional({ ...raw, id }));
+    render(<PainelMTROperacional empresaId="1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Novo MTR para enviar ao SIGOR" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir tentativa pendente" }));
+    await screen.findByRole("button", { name: "Continuar para dados ambientais" });
+    expect(obter).toHaveBeenCalledWith(id);
+  });
   it("oferece exemplo opcional sem sobrescrever edição, unidades ou autorizar envio", async () => {
     const salvar = vi.spyOn(operacionalMTR, "salvar").mockImplementation(async (r, dados, contexto) => lerManifestoOperacional({ ...r, versao: 2, dados, contexto }));
     const validar = vi.spyOn(operacionalMTR, "validar");

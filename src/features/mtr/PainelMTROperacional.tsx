@@ -1,5 +1,6 @@
 import { ArrowLeft, Link2 } from "lucide-react";
 import { ConexaoSIGOR } from "./ConexaoSIGOR";
+import { UnidadeNovoMTR, type SelecaoUnidadeMTR } from "./UnidadeNovoMTR";
 import { preencherDadosFicticios, removerCodigosFicticios, temDadosFicticios } from "./dados-ficticios";
 import { EnvioSIGORHML } from "./EnvioSIGORHML";
 import { StatusConexaoSIGOR } from "./StatusConexaoSIGOR";
@@ -26,6 +27,8 @@ const mascara = (cnpj: string) => cnpj.length === 14 ? `${cnpj.slice(0, 2)}.***.
 export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: string; empresaNome?: string; abrirLegado?: () => void }) {
   const bucket = `zenwaste.mtr.pendente.${empresaId}`;
   const [r, setR] = useState<ManifestoOperacional | null>(null);
+  const [selecaoNovaUnidade, setSelecaoNovaUnidade] = useState<SelecaoUnidadeMTR>({ obrigatoria: false });
+  const [manifestoPendente, setManifestoPendente] = useState<string | null>(null);
   const [dados, setDados] = useState<DadosAmbientais>({});
   const [contexto, setContexto] = useState<ContextoOperacional | null>(null);
   const [etapa, setEtapa] = useState(0); const [conferindo, setConferindo] = useState(true); const [conexaoAberta, setConexaoAberta] = useState(false); const foco = useRef<HTMLHeadingElement>(null);
@@ -54,6 +57,8 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
   const falha = (e: unknown) => {
     setErro(e instanceof Error ? e.message : "Não foi possível concluir a operação.");
     const detalhes = e instanceof ErroApi ? e.detalhes : null;
+    const alvo = detalhes && typeof detalhes === "object" && "rascunho_id" in detalhes ? detalhes.rascunho_id : null;
+    setManifestoPendente(typeof alvo === "string" && /^[a-f0-9-]{36}$/i.test(alvo) ? alvo : null);
     const p = detalhes && typeof detalhes === "object" && "pendencias" in detalhes ? detalhes.pendencias : null;
     setPendencias(p && typeof p === "object" && !Array.isArray(p) && Object.values(p).every(v => typeof v === "string") ? p as Record<string, string> : {});
   };
@@ -67,7 +72,7 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
     try { const v = await api.obter(id); setPessoa(null); receber(v); setConferindo(true); setEtapa(v.despacho || v.revisao ? 3 : 1); }
     catch (e) { falha(e); } finally { setBusy(false); }
   }
-  function receber(v: ManifestoOperacional) { setR(v); setDados(v.dados); setContexto(v.contexto); setChecks(confirma.map(() => false)); setPendencias({}); setReload(x => x + 1); }
+  function receber(v: ManifestoOperacional) { setR(v); setDados(v.dados); setContexto(v.contexto); setChecks(confirma.map(() => false)); setPendencias({}); setManifestoPendente(null); setReload(x => x + 1); }
   function guardar(v: Pendente | null) { setPendente(v); if (v) sessionStorage.setItem(bucket, JSON.stringify(v)); else sessionStorage.removeItem(bucket); }
   useEffect(() => {
     if (etapa === 0) foco.current?.focus();
@@ -160,7 +165,7 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
   return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8 md:pt-0">
     <header className="flex flex-wrap items-center justify-between gap-5 rounded-[28px] border border-primary/20 bg-primary/10 p-6"><div><h1 ref={foco} tabIndex={-1} className="font-display text-2xl font-semibold outline-none md:text-3xl">MTR Inteligente</h1><p className="mt-2 text-sm text-muted-foreground">Confira a operação antes de preparar o manifesto.</p></div><div className="flex flex-wrap items-center gap-3"><StatusConexaoSIGOR key={`${empresaId}:${r?.dados.gerador_unidade || "geral"}`} unidade={r ? Number(r.dados.gerador_unidade || 0) : undefined} /><Button variant="outline" disabled={bloqueado} onClick={() => setConexaoAberta(true)}><Link2 className="mr-2 size-4" />Conexão SIGOR</Button><span className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">Homologação · ambiente de teste</span></div></header>
 
-    {erro && <div role="alert" className="rounded-xl border border-destructive p-3 text-sm">{erro}{!pendente && <Button variant="outline" className="ml-2" onClick={() => setReload(x => x + 1)}>Atualizar dados</Button>}</div>}
+    {erro && <div role="alert" className="rounded-xl border border-destructive p-3 text-sm">{erro}{!pendente && <Button variant="outline" className="ml-2" onClick={() => setReload(x => x + 1)}>Atualizar dados</Button>}{manifestoPendente && <Button variant="outline" className="ml-2" disabled={bloqueado} onClick={() => void abrirManifesto(manifestoPendente)}>Abrir tentativa pendente</Button>}</div>}
     {aviso && <p role="status" className="rounded-xl bg-accent p-3 text-sm">{aviso}</p>}
     {busy && <p role="status" className="text-sm text-muted-foreground">{busy ? "Processando a operação…" : "Carregando manifestos…"}</p>}
     {pendente && <div className="rounded-xl border p-4"><p className="break-all text-sm">Operação pendente de confirmação.</p><Button disabled={busy} onClick={() => void recuperar()}>Consultar comando original</Button></div>}
@@ -172,7 +177,7 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
     </CardContent></Card>}
     {etapa > 0 && !historicoLocal && <><nav ref={navegacao} aria-label="Jornada do manifesto" className="grid grid-cols-2 gap-2 md:grid-cols-4">{["Conferir operação", "Dados ambientais", "Revisar informações", "Emitir e acessar"].map((t, i) => <Button key={t} className={`h-auto min-h-11 justify-start gap-3 whitespace-normal rounded-xl px-3 py-3 text-left ${etapaVisual === i ? "border-primary/30 bg-primary/10 text-primary" : ""}`} variant="outline" aria-current={etapaVisual === i ? "step" : undefined} disabled={bloqueado || !r} onClick={() => { setConferindo(i === 0); setEtapa(i < 2 ? 1 : i); }}><span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-current/30">{i + 1}</span>{t}</Button>)}</nav></>}
     {etapa === 1 && !historicoLocal && conferindo && r && <ConferirOperacaoMTR key={r.id} manifesto={r} bloqueado={bloqueado} continuar={() => setConferindo(false)} />}
-    {etapa === 0 && <div className="space-y-4"><div className="space-y-2"><Button disabled={bloqueado} onClick={() => void executar("criar", k => api.criarParaEnvio(k))}>Novo MTR para enviar ao SIGOR</Button><p className="text-sm text-muted-foreground">Preencha os dados, aprove a revisão e confirme o envio ao SIGOR de homologação na última etapa.</p></div><FilaMTR reload={reload} bloqueado={bloqueado} abrir={id => void abrirManifesto(id)} excluir={item => void executar("excluir", k => api.excluir(item, k), item.rascunho_id!)} /></div>}
+    {etapa === 0 && <div className="space-y-4"><div className="space-y-2"><UnidadeNovoMTR empresaId={empresaId} selecao={selecaoNovaUnidade} selecionar={setSelecaoNovaUnidade} /><Button disabled={bloqueado || (selecaoNovaUnidade.obrigatoria && !selecaoNovaUnidade.unidade)} onClick={() => void executar("criar", k => api.criarParaEnvio(k, selecaoNovaUnidade.unidade))}>Novo MTR para enviar ao SIGOR</Button><p className="text-sm text-muted-foreground">Preencha os dados, aprove a revisão e confirme o envio ao SIGOR de homologação na última etapa.</p></div><FilaMTR reload={reload} bloqueado={bloqueado} abrir={id => void abrirManifesto(id)} excluir={item => void executar("excluir", k => api.excluir(item, k), item.rascunho_id!)} /></div>}
     {etapa === 1 && !historicoLocal && !conferindo && r && contexto && <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"><Card className="min-w-0 rounded-2xl"><CardHeader><CardTitle>Complete os dados ambientais</CardTitle></CardHeader><CardContent className="space-y-4"><p className="text-sm"><strong>{r.empresa.razao_social}</strong> · {mascara(r.empresa.cnpj)} · fonte: cadastro da empresa autenticada.</p><p className="text-sm text-muted-foreground">{r.frete_id ? "Pedido pago: confirme a unidade e a habilitação de cada participante. O papel de compradora não comprova habilitação como destinadora ambiental." : "Cenário independente: os três papéis usam a mesma empresa/unidade, por escolha explícita. Isso não comprova habilitação SIGOR."}</p><fieldset disabled={bloqueado || !editavel} className="space-y-4">
       {!r.frete_id && editavel && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4"><div className="space-y-1"><p className="text-sm font-medium">Precisa de um exemplo de preenchimento?</p><p className="text-xs text-muted-foreground">Preenche somente campos vazios. CNPJ, unidade e comprovantes são preservados.</p></div><Button type="button" variant="outline" onClick={usarDadosFicticios}>Usar dados fictícios</Button></div>}
       {temDadosFicticios(dados) && <div role="status" className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm"><p>Este exemplo contém códigos fictícios. Para enviar ao SIGOR de homologação, substitua-os por códigos válidos, confira a unidade e anexe os comprovantes. O preenchimento não salva, revisa ou envia o MTR automaticamente.</p>{!r.frete_id && editavel && <Button type="button" variant="outline" onClick={limparExemplo}>Remover códigos fictícios</Button>}</div>}
