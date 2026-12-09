@@ -13,7 +13,7 @@ test("MTR valida, avança e registra responsável por nome e matrícula sem logi
   await page.goto("/login", { waitUntil: "domcontentloaded" });
   await page.getByLabel("E-mail", { exact: true }).fill(contas.vendedora.email);
   await page.getByLabel("Senha", { exact: true }).fill(senha);
-  await page.getByRole("button", { name: "Entrar no painel", exact: true }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 45000 });
   await page.goto("/dashboard/mtr", { waitUntil: "domcontentloaded" });
   await page.getByText("Ferramentas de homologação e testes", { exact: true }).click();
@@ -64,7 +64,7 @@ test("MTR separa rascunhos e exclui teste sem apagar seu histórico", async ({ p
   await page.goto("/login", { waitUntil: "domcontentloaded" });
   await page.getByLabel("E-mail", { exact: true }).fill(contas.vendedora.email);
   await page.getByLabel("Senha", { exact: true }).fill(senha);
-  await page.getByRole("button", { name: "Entrar no painel", exact: true }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 45000 });
   await page.goto("/dashboard/mtr", { waitUntil: "domcontentloaded" });
   await page.getByText("Ferramentas de homologação e testes", { exact: true }).click();

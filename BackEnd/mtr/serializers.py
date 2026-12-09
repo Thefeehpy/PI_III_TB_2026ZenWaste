@@ -61,7 +61,7 @@ class ComandoVazioMTR(ContratoMTR):
     pass
 
 
-class ExclusaoRascunhoMTR(ContratoMTR):
+class VersaoRascunhoMTR(ContratoMTR):
     versao = serializers.IntegerField(min_value=1)
 
 

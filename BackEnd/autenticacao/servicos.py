@@ -6,7 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from empresas.models import Empresa
+from empresas.models import Empresa, VinculoUsuarioEmpresa
 
 
 SAL_ASSINATURA_TOKEN = "zenwaste.empresa.auth"
@@ -19,6 +19,7 @@ class VisaoAPIZenWaste(APIView):
 
 
 def dados_empresa(empresa):
+    vinculo = VinculoUsuarioEmpresa.objects.filter(empresa=empresa).first()
     return {
         "id": str(empresa.id_empresa),
         "razaoSocial": empresa.razao_social,
@@ -28,11 +29,16 @@ def dados_empresa(empresa):
         "telefone": empresa.telefone_whatsapp,
         "ativo": empresa.ativo,
         "roles": list(empresa.papeis.order_by("codigo").values_list("codigo", flat=True)),
+        "usuarioId": str(vinculo.usuario_id) if vinculo else None,
     }
 
 
 def gerar_token(empresa):
-    return signing.dumps({"empresa_id": empresa.id_empresa}, salt=SAL_ASSINATURA_TOKEN)
+    dados = {"empresa_id": empresa.id_empresa}
+    vinculo = VinculoUsuarioEmpresa.objects.filter(empresa=empresa).first()
+    if vinculo:
+        dados["usuario_id"] = vinculo.usuario_id
+    return signing.dumps(dados, salt=SAL_ASSINATURA_TOKEN)
 
 
 def obter_empresa_da_requisicao(requisicao):
@@ -43,8 +49,17 @@ def obter_empresa_da_requisicao(requisicao):
     token = cabecalho.replace("Bearer ", "", 1).strip()
     try:
         dados_recebidos = signing.loads(token, salt=SAL_ASSINATURA_TOKEN, max_age=VALIDADE_MAXIMA_TOKEN_SEGUNDOS)
-        return Empresa.objects.get(id_empresa=dados_recebidos["empresa_id"], ativo=True)
-    except (signing.BadSignature, signing.SignatureExpired, Empresa.DoesNotExist, KeyError):
+        empresa = Empresa.objects.get(id_empresa=dados_recebidos["empresa_id"], ativo=True)
+        vinculo = VinculoUsuarioEmpresa.objects.select_related("usuario").filter(empresa=empresa).first()
+        usuario_id = dados_recebidos.get("usuario_id")
+        if vinculo:
+            if usuario_id != vinculo.usuario_id or not vinculo.ativo or not vinculo.usuario.is_active:
+                return None
+        elif usuario_id is not None:
+            # Revogação do vínculo invalida tokens da conta comercial nova.
+            return None
+        return empresa
+    except (signing.BadSignature, signing.SignatureExpired, Empresa.DoesNotExist, KeyError, TypeError, ValueError):
         return None
 
 
@@ -52,6 +67,10 @@ def exigir_empresa(requisicao):
     empresa = obter_empresa_da_requisicao(requisicao)
     if empresa is None:
         return None, Response({"message": "Autenticacao obrigatoria."}, status=status.HTTP_401_UNAUTHORIZED)
+
+    from autenticacao.permissoes import permite_contrato_comercial
+    if not permite_contrato_comercial(empresa, requisicao):
+        return None, Response({"message": "Sua empresa não possui a capacidade necessária para esta operação."}, status=status.HTTP_403_FORBIDDEN)
 
     return empresa, None
 

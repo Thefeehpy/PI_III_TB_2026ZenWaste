@@ -8,10 +8,9 @@ if (!api || !senha) throw new Error("Execute no ambiente E2E com PostgreSQL desc
 function detalhes(page: Page) { return page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "Resumo", exact: true }) }); }
 async function login(page: Page, papel: string) {
   await page.goto("/login");
-  if (papel !== "vendedora") await page.getByRole("button", { name: "Transportadora Cotações e fretes reais" }).click();
   await page.getByLabel("E-mail", { exact: true }).fill(contas[papel].email);
   await page.getByLabel("Senha", { exact: true }).fill(senha);
-  await page.getByRole("button", { name: papel === "vendedora" ? "Entrar no painel" : "Entrar como transportadora", exact: true }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).toHaveURL(papel === "vendedora" ? /\/dashboard$/ : /\/carrier\/dashboard$/, { timeout: 30000 });
 }
 

@@ -9,7 +9,7 @@ A modelagem, os relacionamentos, a arquitetura SOLID/patterns e a transicao futu
 
 ## Banco
 
-PostgreSQL e a configuracao recomendada para ambientes compartilhados. O projeto ja usa `psycopg2` e seleciona o banco por variaveis de ambiente:
+PostgreSQL e obrigatorio nesta configuracao do Django. Para desenvolvimento, use um banco PostgreSQL local isolado e preencha `BackEnd/.env` a partir de [`BackEnd/.env.example`](../.env.example). Nao use o banco compartilhado para aplicar migrations locais.
 
 ```powershell
 $env:ZENWASTE_DB_ENGINE = "postgresql"
@@ -23,13 +23,15 @@ $env:ZENWASTE_DEBUG = "False"
 python manage.py migrate
 ```
 
-Sem `ZENWASTE_DB_ENGINE`, o projeto segue usando SQLite para desenvolvimento isolado e testes. Credenciais nao devem ser adicionadas ao repositorio. Com `ZENWASTE_DEBUG=False`, uma `ZENWASTE_SECRET_KEY` explicita e obrigatoria.
+O backend carrega `BackEnd/.env` sem sobrescrever variaveis ja definidas no processo. O engine e todas as credenciais PostgreSQL sao obrigatorios; nao ha fallback para SQLite. Credenciais nao devem ser adicionadas ao repositorio. Com `ZENWASTE_DEBUG=False`, uma `ZENWASTE_SECRET_KEY` explicita e obrigatoria.
 
 ## Gateway
 
 `ZENWASTE_PAYMENT_GATEWAY=sandbox` ativa o gateway simulado no desenvolvimento local com `DEBUG=True`. Em um ambiente hospedado de homologação com `ZENWASTE_DEBUG=False`, configure `ZENWASTE_PAYMENT_GATEWAY=sandbox` e `ZENWASTE_PAYMENT_SANDBOX_HOMOLOGACAO=true` no backend. O Pix sandbox é fictício e nunca movimenta dinheiro. Fora de DEBUG, o gateway padrão é `disabled`.
 
 Um gateway real deve implementar `pedidos.integracoes.IntegracaoPagamento` e ser apontado por `ZENWASTE_PAYMENT_GATEWAY_CLASS` com o caminho Python da classe. O adaptador concreto e responsavel por tokenizar/processar no PSP, idempotencia no provedor, cancelamento, verificacao da assinatura nativa do webhook (sobrescrevendo `validar_notificacao`) e normalizacao dos estados para `ResultadoPagamento`. O token recebido da aplicacao nunca deve conter PAN/CVV; esses dados ficam nos campos hospedados/SDK do PSP.
+
+O piloto Pix Asaas em sandbox e configurado pelas variaveis `ASAAS_*` do arquivo de exemplo do backend. A chave API, o token exclusivo de webhook, o `walletId`, o ID da unica vendedora autorizada e uma origem HTTPS de callback precisam vir da conta/ambiente local; o ZenWaste nao inventa esses identificadores. Veja [ASAAS_PIX_SANDBOX.md](ASAAS_PIX_SANDBOX.md) antes de habilitar `ASAAS_CHECKOUT_SANDBOX_ENABLED`.
 
 Para habilitar o endpoint de webhook e necessario definir `ZENWASTE_PAYMENT_WEBHOOK_SECRET`. O contrato interno atual assina o corpo bruto com HMAC-SHA256 no header `X-Payment-Signature`; provedores que tenham outro protocolo devem verificar sua assinatura dentro do adaptador, antes de normalizar o evento.
 

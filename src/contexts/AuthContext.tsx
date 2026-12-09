@@ -6,7 +6,7 @@ import type { CadastroEmpresa, EmpresaAutenticada } from "@/types/empresa";
 
 export type AuthUser = EmpresaAutenticada;
 type SituacaoSessao = "anonymous" | "validating" | "validated" | "unavailable";
-interface ResultadoAutenticacao { success: boolean; message?: string; cancelled?: boolean }
+interface ResultadoAutenticacao { success: boolean; message?: string; cancelled?: boolean; empresa?: AuthUser; campos?: Record<string, string> }
 interface EstadoSessao {
   empresa: AuthUser | null;
   token: string | null;
@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenObservado.current = resposta.token;
       armazenarTokenAutenticacao(resposta.token);
       definirEstado({ empresa: resposta.user, token: resposta.token, situacao: "validated", erro: null, versao: tentativa.geracao });
-      return { success: true };
+      return { success: true, empresa: resposta.user };
     } catch (erro) {
       if (!atual(tentativa)) return { success: false, cancelled: true };
       definirEstado({
@@ -143,7 +143,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await servicoAutenticacao.cadastrar(entrada, { signal });
       return podeAplicar() ? { success: true } : { success: false, cancelled: true };
     } catch (erro) {
-      return podeAplicar() ? { success: false, message: erro instanceof Error ? erro.message : "Cadastro não concluído." } :
+      const campos = erro instanceof ErroApi ? Object.fromEntries(
+        ["razaoSocial", "cnpj", "segmento", "email", "telefone", "password", "confirmPassword"].flatMap(campo => {
+          const mensagem = erro.mensagemCampo(campo);
+          return mensagem ? [[campo, mensagem]] : [];
+        }),
+      ) : undefined;
+      return podeAplicar() ? { success: false, message: erro instanceof Error ? erro.message : "Cadastro não concluído.", campos } :
         { success: false, cancelled: true };
     }
   }, []);

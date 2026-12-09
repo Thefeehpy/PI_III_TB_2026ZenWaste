@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 
 from app.excecoes import ErroRegraNegocio
 from empresas.models import Empresa
@@ -27,6 +29,14 @@ class SerializadorEmpresa(serializers.ModelSerializer):
     def validate_senha(self, valor):
         if len(valor) < 6:
             raise serializers.ValidationError("Senha muito curta!")
+        vinculo = getattr(self.instance, "acesso_usuario", None) if self.instance else None
+        if vinculo:
+            if len(valor) < 8:
+                raise serializers.ValidationError("Use pelo menos oito caracteres.")
+            try:
+                validate_password(valor, vinculo.usuario)
+            except ValidationError as error:
+                raise serializers.ValidationError(error.messages) from error
         return valor
 
     def validate_email(self, valor):

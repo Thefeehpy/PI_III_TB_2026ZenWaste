@@ -10,7 +10,7 @@ async function entrar(page: Page, papel: string) {
   await page.getByLabel("E-mail", { exact: true }).fill(contas[papel].email);
   await page.getByLabel("Senha", { exact: true }).fill(senha);
   const resposta = page.waitForResponse(r => r.url().endsWith("/auth/login/") && r.request().method() === "POST", { timeout: 60000 });
-  await page.getByRole("button", { name: "Entrar no painel", exact: true }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
   expect((await resposta).status()).toBe(200);
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 45000 });
 }

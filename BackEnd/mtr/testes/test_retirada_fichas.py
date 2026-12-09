@@ -139,6 +139,7 @@ class RetiradaEnvioCompletoTeste(CenarioFretes, TransactionTestCase):
         self.assertEqual(detalhe.status_code, 200, detalhe.data)
         e = self.entrada(x.data, real=True)
         e['dados']['destinador_cnpj'] = self.compradora.cnpj
+        e['dados']['marQuantidade'] = '0.002'  # 2 kg em toneladas; equivalencia comercial explicita
         r = self.salvar(x.data, e)
         x = self.post(f'rascunhos/{r["id"]}/revisoes/', {'versao':r['versao'], 'confirmacoes':dict.fromkeys(operacional.CONFIRMACOES, True)})
         self.assertEqual(x.status_code, 201, x.data)

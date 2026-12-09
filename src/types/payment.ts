@@ -42,7 +42,7 @@ export interface PaymentOrder {
     mtr: { draftId?: string; status: string; number: string | null; documentAvailable: boolean; receiptStatus?: string };
   };
   status: OrderStatus;
-  method?: PaymentMethod;
+  method?: PaymentMethod | "checkout";
   installments: number;
   card?: { brand: string; last4: string };
   pix?: PixPayment;

@@ -1,4 +1,4 @@
-"""Cadastro público empresarial e de transportadoras, sem aprovação administrativa."""
+﻿"""Cadastro público empresarial e de transportadoras, sem aprovação administrativa."""
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -21,7 +21,8 @@ class CadastroPublicoTransportadoraTeste(TestCase):
         self.assertEqual(r.data["user"]["roles"], ["transportadora"])
         self.assertTrue(r.data["user"]["ativo"])
         empresa = Empresa.objects.get()
-        self.assertTrue(empresa.validar_senha(self.dados["password"]))
+        self.assertTrue(empresa.acesso_usuario.usuario.check_password(self.dados["password"]))
+        self.assertEqual(empresa.senha, "!")
         self.assertNotEqual(empresa.senha, self.dados["password"])
         self.assertNotIn(self.dados["password"], r.content.decode())
         login = self.api.post("/api/auth/login/", {"email": self.dados["email"], "password": self.dados["password"]}, format="json")
@@ -42,8 +43,8 @@ class CadastroPublicoTransportadoraTeste(TestCase):
 
     def test_papeis_arbitrarios_do_navegador_nao_sao_atribuidos(self):
         r = self.cadastrar(perfil="transportadora", roles=["admin", "vendedora"], is_staff=True)
-        self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(r.data["user"]["roles"], ["transportadora"])
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertFalse(Empresa.objects.exists())
 
     def test_email_duplicado_nao_cria_empresa_ou_papel_parcial(self):
         self.cadastrar()
@@ -51,3 +52,17 @@ class CadastroPublicoTransportadoraTeste(TestCase):
         self.assertEqual(r.status_code, 400, r.data)
         self.assertEqual(Empresa.objects.count(), 1)
         self.assertFalse(Empresa.objects.filter(papeis__codigo="transportadora").exists())
+
+    def test_tipo_cadastro_e_unico_nome_canonico_e_nao_aceita_ambiguidade(self):
+        for tipo in ("empresa", "transportadora"):
+            r = self.cadastrar(perfil="transportadora", tipoCadastro=tipo)
+            self.assertEqual(r.status_code, 400, r.data)
+            self.assertIn("tipoCadastro", r.data)
+        self.assertFalse(Empresa.objects.exists())
+
+    def test_tipo_canonico_e_nome_anterior_utilizam_mesmo_vinculo_e_regras(self):
+        from empresas.models import VinculoUsuarioEmpresa
+        r = self.cadastrar(tipoCadastro="transportadora")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["user"]["roles"], ["transportadora"])
+        self.assertEqual(VinculoUsuarioEmpresa.objects.count(), 1)

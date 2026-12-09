@@ -32,6 +32,7 @@ import { PaymentLoading } from "@/components/payment/CheckoutUI";
 import { AtualizacoesNotificacoes } from "@/components/AtualizacoesNotificacoes";
 import { pagamentoIntegrado } from "@/lib/payment-mode";
 
+const CheckoutHospedado = lazy(() => import("./features/checkout-hospedado/PaginaCheckoutHospedado"));
 const Checkout = lazy(() => import("./pages/Checkout"));
 const CheckoutPayment = lazy(() => import("./pages/CheckoutPayment"));
 const CheckoutPix = lazy(() => import("./pages/CheckoutPix"));
@@ -55,17 +56,20 @@ function PaymentRoutes() {
   );
 }
 
-const App = () => (
-  <ThemeProvider>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
+function ConteudoAplicacao() {
+  const { pathname } = useLocation();
+  if (pathname === "/checkout/hospedado" || pathname.startsWith("/checkout/hospedado/")) {
+    return <Suspense fallback={<PaymentLoading />}><Routes>
+      <Route path="/checkout/hospedado/*" element={<CheckoutHospedado />} />
+    </Routes></Suspense>;
+  }
+  return (
         <InventoryProvider>
           <MarketplaceProvider>
             <TooltipProvider>
               <Toaster />
               <Sonner />
-              <BrowserRouter>
-                <AtualizacoesNotificacoes />
+              <AtualizacoesNotificacoes />
                 <Routes>
                   <Route path="/" element={<Index />} />
                   <Route path="/login" element={<Login />} />
@@ -107,13 +111,13 @@ const App = () => (
 
                   <Route path="*" element={<NotFound />} />
                 </Routes>
-              </BrowserRouter>
             </TooltipProvider>
           </MarketplaceProvider>
         </InventoryProvider>
-      </AuthProvider>
-    </QueryClientProvider>
-  </ThemeProvider>
-);
+  );
+}
+const App = () => <ThemeProvider><QueryClientProvider client={queryClient}><AuthProvider>
+  <BrowserRouter><ConteudoAplicacao /></BrowserRouter>
+</AuthProvider></QueryClientProvider></ThemeProvider>;
 
 export default App;

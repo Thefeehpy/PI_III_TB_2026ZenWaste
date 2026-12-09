@@ -3,7 +3,7 @@
 from django.db import IntegrityError, transaction
 
 from app.excecoes import ErroRegraNegocio
-from empresas.models import Empresa, EmpresaPapel, PapelEmpresa
+from empresas.models import Empresa, EmpresaPapel, PapelEmpresa, VinculoUsuarioEmpresa
 
 
 PAPEIS_PADRAO_EMPRESA = (PapelEmpresa.Codigo.VENDEDORA, PapelEmpresa.Codigo.COMPRADORA)
@@ -93,9 +93,24 @@ def atualizar_empresa(empresa, dados):
     for nome, valor in dados_recebidos.items():
         if nome in CAMPOS_EDITAVEIS_EMPRESA:
             setattr(empresa, nome, valor)
+    vinculo = VinculoUsuarioEmpresa.objects.select_related("usuario").filter(empresa=empresa).first()
     if senha is not None:
-        empresa.definir_senha(senha)
+        if vinculo:
+            empresa.senha = "!"
+        else:
+            empresa.definir_senha(senha)
     _salvar_empresa(empresa)
+    if vinculo:
+        usuario = vinculo.usuario
+        campos = []
+        if senha is not None:
+            usuario.set_password(senha)
+            campos.append("password")
+        if "email" in dados_recebidos:
+            usuario.email = empresa.email
+            campos.append("email")
+        if campos:
+            usuario.save(update_fields=campos)
     return empresa
 
 
@@ -109,7 +124,13 @@ def desativar_empresa(empresa):
 
 def autenticar_empresa(email, senha):
     empresa = Empresa.objects.filter(email__iexact=email.strip(), ativo=True).first()
-    if empresa is None or not empresa.validar_senha(senha):
+    if empresa is None:
+        return None
+    vinculo = VinculoUsuarioEmpresa.objects.select_related("usuario").filter(empresa=empresa).first()
+    if vinculo:
+        usuario = vinculo.usuario
+        return empresa if vinculo.ativo and usuario.is_active and usuario.check_password(senha) else None
+    if not empresa.validar_senha(senha):
         return None
     if empresa.senha == senha:
         empresa.definir_senha(senha)

@@ -14,7 +14,7 @@ async function entrar(pagina: Page, papel = "vendedora") {
   await pagina.getByLabel("E-mail", { exact: true }).fill(cenario[papel].email);
   await pagina.getByLabel("Senha", { exact: true }).fill(senha);
   await pagina
-    .getByRole("button", { name: "Entrar no painel", exact: true })
+    .getByRole("button", { name: "Entrar", exact: true })
     .click();
   await expect(pagina).toHaveURL(/\/dashboard$/);
   await pagina.goto("/dashboard/freight-audit");

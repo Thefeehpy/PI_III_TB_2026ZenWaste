@@ -88,6 +88,9 @@ def conferir_preparo(r):
     if not opcao('MTR_SIGOR_ENVIO_INTERFACE_HML_HABILITADO') or not configurada():
         raise negar('ENVIO_HML_DESABILITADO', 'O envio pela interface ainda não foi habilitado no servidor de homologação.')
     rev = revisao_valida(r)
+    if r.frete_id:
+        from mtr.preenchimento import exigir_quantidade_regularizada
+        exigir_quantidade_regularizada(r)
     c = conexao_da_geradora(r)
     d = DespachoSIGOR.objects.filter(rascunho=r).first()
     if d:

@@ -4,10 +4,12 @@ from mtr.documentos_pedido import DocumentoPedidoMTR, RecebimentoPedidoMTR
 from mtr.fichas import FichasMTR
 
 urlpatterns=[
+    path('rascunhos/<uuid:id>/catalogos/',v.CatalogosLocaisMTR.as_view()),
     path('painel/',v.PainelMTR.as_view()),
     path('fichas-residuos/',FichasMTR.as_view()),
     path('pedidos/<uuid:pedido_id>/preparar-retirada/',v.PreparacaoRetiradaMTR.as_view()),
     path('rascunhos/<uuid:id>/excluir/',v.ExclusaoRascunhoMTR.as_view()),
+    path('rascunhos/<uuid:id>/regularizacao-quantidade/',v.RegularizacaoQuantidadeMTR.as_view()),
     path('fretes/<uuid:frete_id>/documento/',DocumentoPedidoMTR.as_view()),
     path('fretes/<uuid:frete_id>/recebimento/',RecebimentoPedidoMTR.as_view()),
     path('sigor/',include('mtr.sigor.urls')),

@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import Login from "./Login";
 import Register from "./Register";
 import { promessaControlada } from "@/test/fixtures/acesso";
+import { empresaR1 } from "@/test/fixtures/acesso";
 
 type Auth = ReturnType<typeof useAuth>;
 const mocks = vi.hoisted(() => ({ login: vi.fn(), register: vi.fn(), toast: vi.fn(), auth: {} as Auth }));
@@ -42,20 +43,20 @@ describe("submissão dos formulários empresariais", () => {
   it("cadastra transportadora publicamente com CNPJ e encaminha ao login", async () => {
     mocks.register.mockResolvedValue({ success: true });
     abrir(true);
-    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cadastrar/ }));
-    expect(screen.getByText("Cadastro da transportadora")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora/ }));
+    expect(screen.getByText("Cadastro de transportadora")).toBeInTheDocument();
     preencher(true);
     fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
     await screen.findByText("Destino login");
     expect(mocks.register).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      perfil: "transportadora", cnpj: "11.222.333/0001-81", segmento: "Transporte e Logística",
+      tipoCadastro: "transportadora", confirmPassword: "senha-ficticia-r1", cnpj: "11.222.333/0001-81", segmento: "Transporte e Logística",
     }), expect.any(AbortSignal));
   });
 
   it("mantém o formulário da transportadora e permite corrigir um cadastro recusado", async () => {
     mocks.register.mockResolvedValue({ success: false, message: "E-mail já cadastrado." });
     abrir(true);
-    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cadastrar/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora/ }));
     preencher(true);
     fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
     expect(await screen.findByRole("alert")).toHaveTextContent("E-mail já cadastrado.");
@@ -64,9 +65,9 @@ describe("submissão dos formulários empresariais", () => {
   });
 
   it("autentica a transportadora antes de abrir o portal real", async () => {
-    mocks.login.mockResolvedValue({ success: true }); abrir();
-    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cotações/ })); preencher();
-    fireEvent.click(screen.getByRole("button", { name: "Entrar como transportadora" }));
+    mocks.login.mockResolvedValue({ success: true, empresa: { ...empresaR1, roles: ["transportadora"] } }); abrir();
+    preencher();
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByText("Portal transportadora");
     expect(mocks.login).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText("Aviso de demonstração")).not.toBeInTheDocument();
@@ -77,7 +78,7 @@ describe("submissão dos formulários empresariais", () => {
     const executar = cadastro ? mocks.register : mocks.login;
     executar.mockReturnValueOnce(primeira.promessa).mockResolvedValueOnce({ success: true });
     abrir(cadastro); preencher(cadastro);
-    const botao = screen.getByRole("button", { name: cadastro ? "Criar conta" : "Entrar no painel" });
+    const botao = screen.getByRole("button", { name: cadastro ? "Criar conta" : "Entrar" });
     const form = botao.closest("form")!;
     fireEvent.submit(form); fireEvent.submit(form); fireEvent.submit(form);
     expect(executar).toHaveBeenCalledTimes(1);
@@ -96,7 +97,7 @@ describe("submissão dos formulários empresariais", () => {
     const consulta = promessaControlada<{ success: boolean }>();
     mocks.login.mockReturnValue(consulta.promessa);
     const tela = abrir(); preencher();
-    fireEvent.submit(screen.getByRole("button", { name: "Entrar no painel" }).closest("form")!);
+    fireEvent.submit(screen.getByRole("button", { name: "Entrar" }).closest("form")!);
     const signal = mocks.login.mock.calls[0][2] as AbortSignal;
     tela.unmount();
     expect(signal.aborted).toBe(true);
@@ -112,15 +113,61 @@ describe("submissão dos formulários empresariais", () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("abre demo sem pedir senha nem chamar autenticação (cadastro=%s)", async (cadastro) => {
+  it.each([false, true])("não oferece Cliente nas interfaces públicas (cadastro=%s)", async (cadastro) => {
     abrir(cadastro);
-    fireEvent.click(screen.getByRole("button", { name: /Cliente/ }));
-    expect(screen.getByLabelText("Aviso de demonstração")).toHaveTextContent("dados fictícios");
-    expect(screen.queryByLabelText("Senha", { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("E-mail")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Abrir demonstração do canhoto" }));
-    await screen.findByText("Demo canhoto");
-    expect(mocks.login).not.toHaveBeenCalled(); expect(mocks.register).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Demonstração" }));
+    expect(screen.queryByRole("button", { name: /Cliente/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Senha", { exact: true })).toBeInTheDocument();
+  });
+
+  it("cadastra transportadora pelo mesmo formulário e envia somente o tipo permitido", async () => {
+    mocks.register.mockResolvedValue({ success: true }); abrir(true);
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cotações/ }));
+    preencher(true);
+    fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
+    await screen.findByText("Destino login");
+    expect(mocks.register).toHaveBeenCalledWith(expect.objectContaining({
+      tipoCadastro: "transportadora", cnpj: "11.222.333/0001-81", confirmPassword: "senha-ficticia-r1", segmento: "Transporte e Logística",
+    }), expect.any(AbortSignal));
+    expect(mocks.register.mock.calls[0][0]).not.toHaveProperty("perfil");
+  });
+
+  it("mantém o formulário da transportadora após recusa de cadastro", async () => {
+    mocks.register.mockResolvedValue({ success: false, message: "E-mail já cadastrado." });
+    abrir(true);
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cotações/ }));
+    preencher(true);
+    fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("E-mail já cadastrado.");
+    expect(screen.getByLabelText("E-mail")).toHaveValue("teste@example.invalid");
+    expect(screen.queryByText("Destino login")).not.toBeInTheDocument();
+  });
+
+  it("não sobrescreve segmento preenchido ao trocar o tipo de cadastro", async () => {
+    mocks.register.mockResolvedValue({ success: true });
+    abrir(true);
+    fireEvent.click(screen.getByRole("combobox", { name: "Segmento de Atuacao" }));
+    fireEvent.click(screen.getByRole("option", { name: "Metalurgia" }));
+    fireEvent.click(screen.getByRole("button", { name: /Transportadora Cotações/ }));
+    preencher(true);
+    fireEvent.submit(screen.getByRole("button", { name: "Criar conta da transportadora" }).closest("form")!);
+    await screen.findByText("Destino login");
+    expect(mocks.register).toHaveBeenCalledWith(expect.objectContaining({ segmento: "Metalurgia" }), expect.any(AbortSignal));
+  });
+
+  it("associa erro de campo do backend ao controle preservando os demais dados", async () => {
+    mocks.register.mockResolvedValue({ success: false, message: "CNPJ indisponível", campos: { cnpj: "CNPJ indisponível" } });
+    abrir(true); preencher(true);
+    fireEvent.submit(screen.getByRole("button", { name: "Criar conta" }).closest("form")!);
+    await waitFor(() => expect(screen.getByLabelText("CNPJ")).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByLabelText("CNPJ")).toHaveAccessibleDescription("CNPJ indisponível");
+    expect(screen.getByLabelText("E-mail")).toHaveValue("teste@example.invalid");
+  });
+
+  it("alterna visibilidade de senha sem alterar seu valor", () => {
+    abrir(); preencher();
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar senha" }));
+    expect(screen.getByLabelText("Senha", { exact: true })).toHaveAttribute("type", "text");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar senha" }));
+    expect(screen.getByLabelText("Senha", { exact: true })).toHaveAttribute("type", "password");
   });
 });

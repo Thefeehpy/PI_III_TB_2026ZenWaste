@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { PainelMTROperacional } from "./PainelMTROperacional";
 import { conexaoSIGOR } from "./conexao-api";
 import { lerManifestoOperacional, operacionalMTR, rotuloProcessamento } from "./operacional-api";
@@ -11,7 +12,6 @@ import { ResponsavelMTR } from "./ResponsavelMTR";
 import { BaixaAmbiental } from "./BaixaAmbiental";
 import * as http from "@/services/cliente-http";
 import * as documentos from "./documento";
-import { MemoryRouter } from "react-router-dom";
 import type { FreteDetalheDTO } from "@/features/auditoria-fretes/tipos-api";
 
 const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO", frete_id: null, empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa FICTÍCIA" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-11-16T12:00:00Z", dados: { gerador_cnpj: "00000000000001" }, contexto: { dados_simulados: false, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false }, revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Documento não recuperado." }, emissao_real_habilitada: false };
@@ -114,6 +114,39 @@ it("autentica o operador individual para o ensaio sem usar declaração empresar
   expect(sessao).toHaveBeenCalledWith("operador-teste", "senha-sintetica");
   expect(declaracao).not.toHaveBeenCalled();
   await waitFor(() => expect(senha).toHaveValue(""));
+});
+
+it("consulta o manifesto comercial confirmado após autenticação individual e confirmação", async () => {
+  const dados = { ...raw, tipo: "HOMOLOGACAO_PEDIDO", frete_id: "frete-ficticio", estado: "PREPARADA",
+    contexto: { ...raw.contexto, dados_simulados: false },
+    despacho: { ...despacho, simulado: false, emissao_oficial: true, numero_oficial: "900000000001" },
+    documento: { ...raw.documento, consulta: "PENDENTE" } };
+  const lido = lerManifestoOperacional(dados);
+  vi.spyOn(operacionalMTR, "obter").mockResolvedValue(lido);
+  vi.spyOn(operacionalMTR, "catalogos").mockResolvedValue({ residuos: [] } as Awaited<ReturnType<typeof operacionalMTR.catalogos>>);
+  vi.spyOn(servicoMTR, "sessao").mockResolvedValue({ token: "ator-ficticio", nome: "Operador de teste" });
+  const conferida = lerManifestoOperacional({ ...dados, documento: { ...dados.documento, consulta: "CONFERIDA" } });
+  const consultar = vi.spyOn(operacionalMTR, "conferirConsultaComercial").mockResolvedValue(conferida);
+  window.history.replaceState({}, "", "/?rascunho=r1");
+  try {
+    render(<MemoryRouter><PainelMTROperacional empresaId="1" abrirLegado={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /Emitir e acessar/i }));
+    const botao = screen.getByRole("button", { name: "Conferir manifesto no SIGOR HML" });
+    expect(botao).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Usar conta pessoal/ }));
+    fireEvent.change(screen.getByLabelText("Usuário pessoal"), { target: { value: "operador-teste" } });
+    fireEvent.change(screen.getByLabelText("Senha pessoal"), { target: { value: "senha-sintetica" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar como operador" }));
+    await waitFor(() => expect(botao).toBeEnabled());
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(botao);
+    expect(consultar).not.toHaveBeenCalled();
+    fireEvent.click(botao);
+    expect(await screen.findByText(/correspondência conferida/)).toBeInTheDocument();
+    expect(consultar).toHaveBeenCalledExactlyOnceWith(lido, "ator-ficticio");
+    expect(confirmar).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: /emitir MTR de homologação/i })).not.toBeInTheDocument();
+  } finally { window.history.replaceState({}, "", "/"); }
 });
 
 it("aguarda a entrega comercial e bloqueia novo envio após recebimento inconclusivo", async () => {

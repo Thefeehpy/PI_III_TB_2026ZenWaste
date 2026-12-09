@@ -60,6 +60,8 @@ def _sincronizar_reserva_pedido(pedido):
     A baixa no pagamento permanece até a implantação do transporte. Por isso,
     a reserva do pedido pago é encerrada: o fluxo atual já baixou o material.
     """
+    if getattr(pedido, "financeiro_versao", None) == 2:
+        return  # FIN-02 preserva sua própria reserva/efeito durável.
     ativo = pedido.situacao in (Pedido.Situacao.AGUARDANDO_PAGAMENTO, Pedido.Situacao.PENDENTE)
     situacao = "pronta" if ativo else (
         "finalizada" if pedido.situacao == Pedido.Situacao.PAGO else
@@ -247,6 +249,9 @@ def atualizar_situacao_pedido(pedido):
     pedido = Pedido.objects.select_for_update().get(pk=pedido.pk)
     agora = timezone.now()
     tentativas_pagamento = list(pedido.pagamentos.order_by('-criado_em'))
+    if pedido.financeiro_versao == 2:
+        pedido.tentativas_pagamento = tentativas_pagamento
+        return pedido  # Não liberar reserva protegida ou perder verdade financeira por TTL.
     pagamentos_pendentes = [pagamento for pagamento in tentativas_pagamento if pagamento.situacao == TentativaPagamento.Situacao.PENDENTE]
     pix_expirados = [
         pagamento for pagamento in pagamentos_pendentes
@@ -274,6 +279,8 @@ def atualizar_situacao_pedido(pedido):
 
 
 def _aplicar_resultado_pagamento(pedido, pagamento, resultado):
+    if pedido.financeiro_versao == 2:
+        raise ErroConflito("Pedido utiliza a conciliacao financeira duravel.")
     pagamento.situacao = resultado.situacao
     pagamento.referencia_provedor = resultado.referencia
     pagamento.bandeira_cartao = resultado.bandeira_cartao
@@ -338,6 +345,8 @@ def iniciar_pagamento(pedido_id, empresa, metodo, dados, chave_idempotencia, *, 
             pedido = Pedido.objects.select_for_update().get(pk=pedido_id, empresa_compradora=empresa)
         except Pedido.DoesNotExist:
             raise ErroRegraNegocio({"message": "Pedido nao encontrado."})
+        if pedido.financeiro_versao == 2:
+            raise ErroConflito("Pedido utiliza a conciliacao financeira duravel.")
         if pedido.cancelamento_solicitado:
             raise ErroConflito("O cancelamento deste pedido esta sendo processado.")
 
@@ -451,6 +460,8 @@ def cancelar_pedido(pedido_id, empresa, *, integracao=None):
             pedido = Pedido.objects.select_for_update().get(pk=pedido_id, empresa_compradora=empresa)
         except Pedido.DoesNotExist:
             raise ErroRegraNegocio({"message": "Pedido nao encontrado."})
+        if pedido.financeiro_versao == 2:
+            raise ErroConflito("Pedido utiliza o cancelamento financeiro duravel.")
         if pedido.situacao == Pedido.Situacao.CANCELADO:
             return pedido
         if pedido.situacao == Pedido.Situacao.PAGO:
@@ -510,6 +521,7 @@ def processar_evento_webhook(provedor, identificador_externo, referencia, situac
     evento, criado = EventoWebhook.objects.get_or_create(
         provedor=provedor,
         identificador_externo=identificador_externo,
+        financeiro_versao=None,
     )
     if not criado and evento.processado:
         return evento.pagamento.pedido if evento.pagamento_id else None
@@ -517,6 +529,7 @@ def processar_evento_webhook(provedor, identificador_externo, referencia, situac
     pedido_id = TentativaPagamento.objects.filter(
         provedor=provedor,
         referencia_provedor=referencia,
+        obrigacao__isnull=True,
     ).values_list('pedido_id', flat=True).first()
     if pedido_id is None:
         raise ErroRegraNegocio({"message": "Pagamento nao encontrado."})
@@ -570,6 +583,8 @@ def obter_pedido_compradora(pedido_id, empresa):
 def simular_resultado_pagamento(pedido_id, empresa, situacao_resultado):
     if not pagamento_sandbox_habilitado():
         raise ErroConflito("Simulacao disponivel apenas no sandbox de homologacao.")
+    if Pedido.objects.filter(pk=pedido_id, empresa_compradora=empresa, financeiro_versao=2).exists():
+        raise ErroConflito("Pedido utiliza a conciliacao financeira duravel.")
     try:
         pedido = Pedido.objects.select_for_update().get(pk=pedido_id, empresa_compradora=empresa)
     except Pedido.DoesNotExist:

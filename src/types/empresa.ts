@@ -10,6 +10,7 @@ export interface EmpresaAutenticada {
   telefone: string;
   ativo: boolean;
   roles: PapelEmpresa[];
+  usuarioId?: string | null;
 }
 
 export type CadastroEmpresa = Pick<
@@ -18,4 +19,6 @@ export type CadastroEmpresa = Pick<
 > & {
   password: string;
   perfil?: "empresa" | "transportadora";
+  confirmPassword?: string;
+  tipoCadastro?: "empresa" | "transportadora";
 };
