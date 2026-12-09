@@ -10,6 +10,8 @@ import { estadoRecebimentoMTR } from "./CicloManifestoMTR";
 import { ResponsavelMTR } from "./ResponsavelMTR";
 import { BaixaAmbiental } from "./BaixaAmbiental";
 import * as http from "@/services/cliente-http";
+import * as documentos from "./documento";
+import { MemoryRouter } from "react-router-dom";
 import type { FreteDetalheDTO } from "@/features/auditoria-fretes/tipos-api";
 
 const raw = { id: "r1", tipo: "HOMOLOGACAO_INDEPENDENTE", ambiente: "HOMOLOGACAO", frete_id: null, empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa FICTÍCIA" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-11-16T12:00:00Z", dados: { gerador_cnpj: "00000000000001" }, contexto: { dados_simulados: false, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false }, revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Documento não recuperado." }, emissao_real_habilitada: false };
@@ -142,6 +144,22 @@ it("aguarda a entrega comercial e bloqueia novo envio após recebimento inconclu
 });
 
 describe("Tela operacional com cliente simulado", () => {
+  it("manifesto confirmado com PDF oferece visualizar e imprimir", async () => {
+    const original = location.href;
+    const visualizar = vi.spyOn(documentos, "visualizarDocumentoMTR").mockResolvedValue();
+    vi.spyOn(conexaoSIGOR, "consultar").mockResolvedValue({ disponivel: true, ambiente: "HOMOLOGACAO", conexoes: [], autoriza_emissao: false });
+    vi.spyOn(http, "requisitar").mockResolvedValue({});
+    vi.spyOn(operacionalMTR, "catalogos").mockResolvedValue({ residuos: [] } as never);
+    vi.spyOn(operacionalMTR, "obter").mockResolvedValue(lerManifestoOperacional({ ...raw, tipo: "HOMOLOGACAO_PEDIDO", frete_id: "f-pdf",
+      documento: { disponivel: true, motivo: "PDF recuperado" }, despacho: { ...despacho, simulado: false, numero_oficial: "123", emissao_oficial: true, envio_interface_hml: true } }));
+    history.replaceState({}, "", "?rascunho=r1");
+    try {
+      render(<MemoryRouter><PainelMTROperacional empresaId="1" /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /Emitir e acessar/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Visualizar e imprimir PDF" }));
+      expect(visualizar).toHaveBeenCalledWith("f-pdf");
+    } finally { history.replaceState({}, "", original); }
+  });
   function leituras() {
     vi.spyOn(conexaoSIGOR, "consultar").mockResolvedValue({ disponivel: true, ambiente: "HOMOLOGACAO", conexoes: [], autoriza_emissao: false });
     vi.spyOn(operacionalMTR, "painel").mockResolvedValue({ resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } });
