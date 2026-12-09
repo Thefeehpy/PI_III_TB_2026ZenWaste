@@ -21,6 +21,7 @@ import Inventory from "./pages/Inventory";
 import CreateAd from "./pages/CreateAd";
 import MyAds from "./pages/MyAds";
 import Coletas from "./pages/Coletas";
+import MinhaEmpresa from "./pages/MinhaEmpresa";
 import FreightAudit from "./pages/FreightAudit";
 import DriverDeliveries from "./pages/DriverDeliveries";
 import CarrierDashboard from "./pages/CarrierDashboard";
@@ -93,6 +94,7 @@ const App = () => (
                       <Route path="inventory" element={<Inventory />} />
                       <Route path="reservations" element={<Navigate to="/dashboard/inventory?aba=reservas" replace />} />
                       <Route path="coletas" element={<Coletas />} />
+                      <Route path="minha-empresa" element={<MinhaEmpresa />} />
                       <Route path="notifications" element={<Navigate to="/dashboard?notificacoes=1" replace />} />
                       <Route path="ads" element={<MyAds />} />
                       <Route path="aprovacao-cargas" element={<FreightAudit />} />

@@ -1,4 +1,4 @@
-import { CalendarClock, ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, LogOut, Truck, Leaf } from "lucide-react";
+import { CalendarClock, ClipboardCheck, LayoutDashboard, Megaphone, Package, PlusCircle, LogOut, Truck, Leaf, Building2 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useNotificacoes } from "@/hooks/use-notificacoes";
@@ -27,6 +27,7 @@ const dashboardItems = [
   { title: "MTR Inteligente", url: "/dashboard/mtr", icon: ClipboardCheck },
   { title: "Meus Anúncios", url: "/dashboard/ads", icon: Megaphone },
   { title: "Criar Anúncio", url: "/dashboard/create-ad", icon: PlusCircle },
+  { title: "Minha empresa", url: "/dashboard/minha-empresa", icon: Building2 },
 ];
 
 export function AppSidebar() {
