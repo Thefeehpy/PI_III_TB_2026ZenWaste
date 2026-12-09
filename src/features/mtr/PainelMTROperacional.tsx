@@ -1,3 +1,4 @@
+import { SeletorCodigoSIGOR } from "./SeletorCodigoSIGOR";
 import { FichaResiduo } from "./FichaResiduo";
 import { ArrowLeft, Link2 } from "lucide-react";
 import { ConexaoSIGOR } from "./ConexaoSIGOR";
@@ -187,14 +188,20 @@ export function PainelMTROperacional({ empresaId, empresaNome }: { empresaId: st
       <label className="block text-sm">Unidade SIGOR dos três papéis<Input value={String(dados.gerador_unidade || "")} onChange={e => setDados(d => ({ ...d, gerador_unidade: e.target.value, transportador_unidade: e.target.value, destinador_unidade: e.target.value }))} /></label>
       </>}</div></details>
       <FichaResiduo manifesto={r} dados={dados} contexto={contexto} bloqueado={bloqueado || !editavel} aplicar={v => { setDados(v.dados); setContexto(v.contexto); setPendencias({}); }} />
-      <SeletorResiduo valor={String(dados.resCodigoIbama || "")} itens={itens} carregando={buscando} buscar={setBusca} selecionar={v => setDados(d => ({ ...d, resCodigoIbama: String(v.codigo), origem_codigo: v.origem || "" }))} />
+      <SeletorResiduo valor={String(dados.resCodigoIbama || "")} itens={itens} carregando={buscando} buscar={setBusca} selecionar={v => { setDados(d => ({ ...d, resCodigoIbama: String(v.codigo), origem_codigo: v.origem || "", claCodigo: "" })); setContexto(c => c && ({ ...c, descricoes: { ...c.descricoes, claCodigo: "" } })); }} />
       {campo("marQuantidade", "Quantidade expedida · decimal, sem conversão automática")}
       <div className="grid gap-4 sm:grid-cols-2">{tipos.map(([k, nome]) => {
-        const fonte = ({ uniCodigo: "unidades", traCodigo: "tratamentos", tieCodigo: "estados", tiaCodigo: "acondicionamentos", claCodigo: "classes" } as const)[k];
-        const opcoes = contexto.dados_simulados ? catalogo?.[fonte] || [] : [];
-        return <div key={k} className="min-w-0 space-y-2"><label htmlFor={`catalogo-${k}`} className="text-sm font-medium">{nome}</label><select id={`catalogo-${k}`} className="h-11 w-full rounded-lg border bg-background px-3 text-sm" value={String(dados[k] || "")} disabled={!opcoes.length} onChange={e => { const item = opcoes.find(o => String(o.codigo) === e.target.value); if (item) { setDados(d => ({ ...d, [k]: String(item.codigo) })); setContexto(c => c && { ...c, descricoes: { ...c.descricoes, [k]: item.descricao } }); } }}><option value="">Selecione</option>{dados[k] && !opcoes.some(o => String(o.codigo) === String(dados[k])) && <option value={String(dados[k])}>{contexto.descricoes[k] || "Referência informada"}</option>}{opcoes.map(o => <option key={String(o.codigo)} value={String(o.codigo)}>{o.descricao}</option>)}</select><details className="rounded-lg border p-3"><summary className="cursor-pointer text-xs text-muted-foreground">Conferir código e fonte</summary><div className="mt-3 space-y-2">{campo(k, `${nome} · código`)}<label className="block text-sm">{nome} · descrição da fonte<Input value={contexto.descricoes[k] || ""} onChange={e => setContexto(c => c && { ...c, descricoes: { ...c.descricoes, [k]: e.target.value } })} /></label></div></details></div>;
+        const operacao = ({ uniCodigo: "unidades-medida", traCodigo: "tratamentos", tieCodigo: "estados-fisicos", tiaCodigo: "acondicionamentos-por-estado", claCodigo: "classes-por-residuo" } as const)[k];
+        const parametro = k === "claCodigo" ? String(dados.resCodigoIbama || "") : k === "tiaCodigo" ? String(dados.tieCodigo || "") : undefined;
+        return <SeletorCodigoSIGOR key={k} idManifesto={r.id} unidade={String(r.dados.gerador_unidade || "")} operacao={operacao} parametro={parametro} nome={nome} valor={String(dados[k] || "")} descricao={contexto.descricoes[k] || ""}
+          selecionar={(item, fonte) => {
+            const unidadeAnterior = String(contexto.descricoes.uniCodigo || r.unidade_negociada || "").toLowerCase();
+            const unidadeCoincide = (item.descricao.toLowerCase() === unidadeAnterior) || (item.descricao.toLowerCase() === "quilograma" && unidadeAnterior === "kg") || (item.descricao.toLowerCase() === "tonelada" && ["t", "ton"].includes(unidadeAnterior));
+            setDados(d => ({ ...d, [k]: String(item.codigo), ...(k === "tieCodigo" ? { tiaCodigo: "" } : {}), ...(k === "uniCodigo" && !unidadeCoincide ? { marQuantidade: "" } : {}) }));
+            setContexto(c => c && ({ ...c, fonte_catalogo: fonte, descricoes: { ...c.descricoes, [k]: item.descricao, ...(k === "tieCodigo" ? { tiaCodigo: "" } : {}) } }));
+          }} manual={<>{campo(k, `${nome} · código`)}<label className="block text-sm">{nome} · descrição da fonte<Input value={contexto.descricoes[k] || ""} onChange={e => setContexto(c => c && { ...c, descricoes: { ...c.descricoes, [k]: e.target.value } })} /></label></>} />;
       })}</div>
-      {!contexto.dados_simulados && <p className="text-xs leading-5 text-muted-foreground">Seletores dependem de catálogos verificados para esta operação. Confira códigos e fontes enquanto essa referência não estiver disponível.</p>}
+      {!contexto.dados_simulados && <p className="text-xs leading-5 text-muted-foreground">Selecione pelo código ou pela descrição do SIGOR. A seleção preenche os dois campos; confira a classificação e o tratamento desta carga antes de salvar.</p>}
 
       <p className="text-sm text-muted-foreground">Os 895 códigos fornecidos pelo operador são referência, não classificação aprovada. Descrições e relações dos demais códigos exigem fonte e revisão ambiental.</p>
       <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-medium">Comprovantes e origem das informações</summary><div className="mt-4 space-y-4">      <p className="text-sm">Dados para envio ao SIGOR de homologação.</p>

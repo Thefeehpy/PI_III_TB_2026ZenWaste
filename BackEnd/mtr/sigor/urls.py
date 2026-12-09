@@ -4,8 +4,10 @@ from mtr.sigor.http_leituras import PDFEnsaioIndependente
 from mtr.sigor.conexao import ConexaoSIGORView, RevogarConexaoSIGORView
 from mtr.sigor.envio_interface import EstadoEnvioInterface, PreparacaoEnvioInterface, EnvioInterface, ConsultaEnvioInterface
 from mtr import destinadora_views as dest
+from mtr.sigor.catalogos_conectados import CatalogoConectado
 
 urlpatterns=[
+    path('rascunhos/<uuid:id>/catalogos/<slug:operacao>/',CatalogoConectado.as_view()),
     path('perfis-ambientais/', dest.PerfisAmbientais.as_view()),
     path('destinadora/recebimentos/', dest.ListaRecebimentos.as_view()),
     path('destinadora/consultar/', dest.ConsultaManifesto.as_view()),
