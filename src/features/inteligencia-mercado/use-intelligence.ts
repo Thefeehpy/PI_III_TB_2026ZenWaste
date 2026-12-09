@@ -3,7 +3,8 @@ import { ErroApi, obterTokenAutenticacao } from "@/services/cliente-http";
 import type { Cenario, Historico, Indicadores, Modo, Perspectiva } from "./contratos";
 import { servicoIntelligence } from "./servico";
 
-export const permiteDemonstracao = () => import.meta.env.DEV || import.meta.env.MODE === "test";
+export const demonstracaoConfigurada = () => import.meta.env.VITE_INTELLIGENCE_DEMO === "true";
+export const permiteDemonstracao = () => import.meta.env.DEV || import.meta.env.MODE === "test" || demonstracaoConfigurada();
 export function mensagemErro(erro: unknown) {
   if (erro instanceof ErroApi && erro.status === 401) return "Sua sessão expirou. Entre novamente para consultar os indicadores.";
   if (erro instanceof ErroApi && erro.status === 409) return "A base mudou durante a consulta. Atualize para consultar os dados novamente.";
@@ -31,7 +32,7 @@ export function useIndicadores({ identidade, ativo, perspectiva, modo, cenario }
     try {
       let resposta: Indicadores;
       if (modo === "demonstracao") {
-        if (import.meta.env.DEV || import.meta.env.MODE === "test") {
+        if (permiteDemonstracao()) {
           if (cenario === "carregando") return;
           if (cenario === "erro") throw new Error("ERRO_SINTETICO");
           resposta = (await import("./demonstracao")).indicadoresDemo(perspectiva, cenario);
@@ -72,7 +73,7 @@ export function useHistorico({ identidade, perspectiva, modo, cenario, id, diges
       try {
         let dados: Historico;
         if (modo === "demonstracao") {
-          if (import.meta.env.DEV || import.meta.env.MODE === "test") dados = (await import("./demonstracao")).historicoDemo(perspectiva, cenario, id);
+          if (permiteDemonstracao()) dados = (await import("./demonstracao")).historicoDemo(perspectiva, cenario, id);
           else throw new Error("DEMONSTRACAO_DESABILITADA");
         } else dados = await servicoIntelligence.historico(perspectiva,id,abort.signal);
         if (abort.signal.aborted || atual.current !== chave || obterTokenAutenticacao() !== token) return;

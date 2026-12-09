@@ -1,4 +1,4 @@
-/** Dados integralmente fictícios. Este módulo é excluído do build de produção. */
+/** Dados fictícios, habilitados no build publicado apenas com VITE_INTELLIGENCE_DEMO=true. */
 import type { Cenario, Envelope, Historico, Indicadores, Metricas, Perspectiva, Serie } from "./contratos";
 
 const m = (n: number, valor: number | null, volume = "1600"): Metricas => ({ operacoes:n, media:valor === null ? null : String(valor),

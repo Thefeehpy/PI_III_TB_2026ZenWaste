@@ -12,7 +12,7 @@ import logo from "@/assets/logo-zenwaste.png";
 
 const links = [
   { to: "/marketplace", label: "Marketplace", icon: ShoppingBag },
-  { to: "/market-intelligence", label: "Bolsa de Valores", icon: TrendingUp },
+  { to: "/market-intelligence", label: "ZenWaste Intelligence", icon: TrendingUp },
   { to: "/orders", label: "Minhas compras", icon: Package },
 ];
 

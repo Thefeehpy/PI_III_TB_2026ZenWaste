@@ -80,4 +80,14 @@ describe("isolamento de consultas Intelligence", () => {
     vi.stubEnv("DEV",false); vi.stubEnv("MODE","production");
     expect(permiteDemonstracao()).toBe(false);
   });
+  it("carrega indicadores e histórico fictícios no build publicado apenas com configuração explícita",async()=>{
+    vi.stubEnv("DEV",false);vi.stubEnv("MODE","production");vi.stubEnv("VITE_INTELLIGENCE_DEMO","true");
+    const listar=vi.spyOn(servicoIntelligence,"listar");
+    const historico=vi.spyOn(servicoIntelligence,"historico");
+    const {result}=renderHook(()=>useIndicadores({...opcoes,ativo:false,modo:"demonstracao"}));
+    await waitFor(()=>expect(result.current.dados?.resultados).toHaveLength(3));
+    const h=renderHook(()=>useHistorico({...opcoes,modo:"demonstracao",id:"DEMO-ZW-PEAD",digest:"a".repeat(64)}));
+    await waitFor(()=>expect(h.result.current.dados?.historico).toHaveLength(90));
+    expect(listar).not.toHaveBeenCalled();expect(historico).not.toHaveBeenCalled();
+  });
 });

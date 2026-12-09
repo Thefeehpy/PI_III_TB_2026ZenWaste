@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { useAuth } from "@/contexts/AuthContext";
 import type { Cenario, Janela, Modo, Perspectiva, Serie } from "./contratos";
-import { permiteDemonstracao, useIndicadores } from "./use-intelligence";
+import { demonstracaoConfigurada, permiteDemonstracao, useIndicadores } from "./use-intelligence";
 import { GraficoHistorico } from "./graficos";
 
 const valor = (v: string | null, moeda = "BRL") => v === null ? "—" : new Intl.NumberFormat("pt-BR", { style:"currency", currency:moeda }).format(Number(v));
@@ -36,7 +36,10 @@ function Aviso({ titulo, children, erro = false }: { titulo:string; children:Rea
       <div className="min-w-0 space-y-2"><h2 className="font-semibold">{titulo}</h2><div className="text-sm leading-relaxed text-muted-foreground">{children}</div></div>
     </div></div>;
 }
-function SecaoPendente({ aba }: { aba:string }) {
+function SecaoPendente({ aba, demonstracao }: { aba:string; demonstracao:boolean }) {
+  if (demonstracao && aba === "ofertas") return <Aviso titulo="Ofertas de demonstração"><p>PEAD granulado: 1.600 kg a R$ 3,15/kg · Alumínio segregado: 800 kg a R$ 6,40/kg · Papelão ondulado: 15 t a R$ 580,00/t.</p><p className="mt-2">Exemplos fictícios de preços anunciados, sem ofertas publicadas ou disponíveis para compra. Não representam negócios concluídos.</p></Aviso>;
+  if (demonstracao && aba === "referencias") return <Aviso titulo="Referências externas de demonstração"><p>Índice ilustrativo de plásticos: 108 pontos (+8%) · Metais: 96 pontos (−4%) · Papel: 101 pontos (+1%). Base fictícia: 100 pontos.</p><p className="mt-2">Índices inventados para demonstrar a leitura de tendências. Não são dados de bolsas, fontes externas ou cotações reais; não houve conversão cambial.</p></Aviso>;
+  if (demonstracao && aba === "interpretacao") return <Aviso titulo="Interpretação de demonstração"><p>Plásticos: a média fictícia de compra do PEAD subiu de R$ 2,92/kg para R$ 3,15/kg (+7,88%).</p><p className="mt-2">Metais: o alumínio passou de R$ 6,70/kg para R$ 6,40/kg (−4,48%). Papel: o papelão passou de R$ 575,00/t para R$ 580,00/t (+0,87%).</p><p className="mt-2">Texto demonstrativo fixo, sem consulta à IA e sem recomendação de compra ou venda.</p></Aviso>;
   if (aba === "ofertas") return <Aviso titulo="Ofertas ainda não disponíveis nesta visão"><p>Preços anunciados e valores de negócios concluídos têm significados diferentes. Os indicadores desta tela não incluem ofertas.</p><Button variant="outline" className="mt-3" asChild><Link to="/marketplace">Explorar o marketplace</Link></Button></Aviso>;
   if (aba === "referencias") return <Aviso titulo="Referências externas aguardando liberação"><p>As commodities do Pink Sheet são referências econômicas, não cotações de resíduos brasileiros. A publicação das séries depende da validação da licença.</p><p className="mt-2">A conversão mensal para reais exige cobertura cambial validada. Sem essa comprovação, a referência deve permanecer em USD. Nenhum valor externo é apresentado nesta versão.</p></Aviso>;
   return <Aviso titulo="Interpretação ainda não disponível"><p>A interpretação automatizada ainda não está habilitada. Os gráficos e comparações mostram somente as observações da seção selecionada, sem recomendações de compra ou venda.</p></Aviso>;
@@ -58,7 +61,7 @@ function ResumoSerie({ serie:s }: { serie:Serie }) {
 
 export function PainelIntelligence({ sessao }: { sessao:ReturnType<typeof useAuth> }) {
   const [aba, definirAba] = useState("geral");
-  const [modo, definirModo] = useState<Modo>("conectado");
+  const [modo, definirModo] = useState<Modo>(() => demonstracaoConfigurada() ? "demonstracao" : "conectado");
   const [cenario, definirCenario] = useState<Cenario>("disponivel");
   const [categoria, definirCategoria] = useState("todas");
   const [unidade, definirUnidade] = useState("todas");
@@ -99,7 +102,7 @@ export function PainelIntelligence({ sessao }: { sessao:ReturnType<typeof useAut
 
   return <div className="container max-w-7xl space-y-6 py-6 sm:py-8">
     <section className="rounded-2xl border border-primary/15 bg-gradient-to-br from-accent/70 via-background to-background p-5 sm:p-8"><div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-      <div className="max-w-2xl"><div className="mb-3 flex flex-wrap items-center gap-2"><Badge variant="secondary">ZenWaste Intelligence</Badge><span className="text-xs text-muted-foreground">Negociações em perspectiva</span></div><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Inteligência de mercado</h1><p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">Acompanhe suas compras e vendas, compare períodos e entenda os limites de cada informação.</p></div>
+      <div className="max-w-2xl"><div className="mb-3 flex flex-wrap items-center gap-2"><Badge variant="secondary">ZenWaste Intelligence</Badge><span className="text-xs text-muted-foreground">Negociações em perspectiva</span></div><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">ZenWaste Intelligence</h1><p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">Acompanhe suas compras e vendas, compare períodos e entenda os limites de cada informação.</p></div>
       <label className="w-full text-sm font-medium sm:w-64">Modo de visualização<select aria-label="Modo de visualização" value={modo} className={select} onChange={e => mudarModo(e.target.value as Modo)}><option value="conectado">Conectado</option>{permiteDemonstracao() && <option value="demonstracao">Demonstração · dados fictícios</option>}</select></label>
     </div></section>
     {demonstracao && <section aria-label="Aviso de demonstração" className="rounded-xl border-2 border-amber-500/60 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/25 dark:text-amber-100"><div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -113,7 +116,7 @@ export function PainelIntelligence({ sessao }: { sessao:ReturnType<typeof useAut
           <div className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Database className="h-4 w-4" aria-hidden="true" />Fonte da seção</p><p className="mt-2 text-sm font-semibold">{demonstracao ? "Base fictícia de demonstração" : "Negociações internas da empresa"}</p></div>
           <div className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><BarChart3 className="h-4 w-4" aria-hidden="true" />Período atual</p><p className="mt-2 text-sm font-semibold">{dados ? periodo(dados.janela_atual) : "Aguardando consulta"}</p></div>
           <div className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><LockKeyhole className="h-4 w-4" aria-hidden="true" />Comparação</p><p className="mt-2 text-sm font-semibold">{dados ? periodo(dados.janela_anterior) : "Períodos definidos pela metodologia"}</p></div>
-        </div>{conteudo}{dados && <div className="space-y-2 rounded-xl border p-4 text-xs leading-relaxed text-muted-foreground"><p>Referência da consulta: {data(dados.referencia)} · Janelas de {dados.metodologia.dias_janela} dias · Histórico de {dados.metodologia.dias_historico} dias · Fuso: {dados.metodologia.timezone}.</p><p>Amostra mínima para tendência: {dados.metodologia.minimo_tendencia} operações por janela. A data econômica exige pagamento e recebimento integral confirmados. Dados ausentes não são convertidos em zero.</p>{dados.limitacoes.map(l => <p key={l}>{explicar(l)}</p>)}</div>}</> : <SecaoPendente aba={v} />}
+        </div>{conteudo}{dados && <div className="space-y-2 rounded-xl border p-4 text-xs leading-relaxed text-muted-foreground"><p>Referência da consulta: {data(dados.referencia)} · Janelas de {dados.metodologia.dias_janela} dias · Histórico de {dados.metodologia.dias_historico} dias · Fuso: {dados.metodologia.timezone}.</p><p>Amostra mínima para tendência: {dados.metodologia.minimo_tendencia} operações por janela. A data econômica exige pagamento e recebimento integral confirmados. Dados ausentes não são convertidos em zero.</p>{dados.limitacoes.map(l => <p key={l}>{explicar(l)}</p>)}</div>}</> : <SecaoPendente aba={v} demonstracao={demonstracao} />}
       </TabsContent>)}
     </Tabs>
   </div>;

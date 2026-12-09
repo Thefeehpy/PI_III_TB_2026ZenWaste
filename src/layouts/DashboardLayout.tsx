@@ -24,7 +24,7 @@ export function DashboardLayout() {
                 <Link to="/marketplace"><ShoppingBag aria-hidden="true" />Marketplace</Link>
               </Button>
               <Button asChild variant="ghost" className="h-11 px-2.5">
-                <Link to="/market-intelligence"><TrendingUp aria-hidden="true" />Bolsa de Valores</Link>
+                <Link to="/market-intelligence"><TrendingUp aria-hidden="true" />ZenWaste Intelligence</Link>
               </Button>
             </nav>
             <div className="ml-auto flex shrink-0 items-center gap-2">

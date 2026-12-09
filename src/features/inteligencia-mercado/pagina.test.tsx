@@ -44,4 +44,18 @@ describe("página INT-05",()=>{
     vi.stubEnv("DEV",false);vi.stubEnv("MODE","production");abrir();
     expect(screen.queryByRole("option",{name:/Demonstração/})).not.toBeInTheDocument();
   });
+  it("abre preenchido no build publicado quando a demonstração está configurada",async()=>{
+    vi.stubEnv("DEV",false);vi.stubEnv("MODE","production");vi.stubEnv("VITE_INTELLIGENCE_DEMO","true");
+    abrir();
+    expect(screen.getByRole("heading",{name:"ZenWaste Intelligence"})).toBeInTheDocument();
+    expect(await screen.findByText("Gráfico de PEAD granulado")).toBeInTheDocument();
+    expect(screen.getByText("Demonstração: dados fictícios")).toBeInTheDocument();
+    for(const [aba,titulo] of [["Ofertas","Ofertas de demonstração"],["Referências externas","Referências externas de demonstração"],["Interpretação","Interpretação de demonstração"]]) {
+      fireEvent.mouseDown(screen.getByRole("tab",{name:aba}),{button:0,ctrlKey:false});
+      expect(await screen.findByText(titulo)).toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText("Modo de visualização"),{target:{value:"conectado"}});
+    expect(screen.queryByText("Demonstração: dados fictícios")).not.toBeInTheDocument();
+    expect(await screen.findByText("Interpretação ainda não disponível")).toBeInTheDocument();
+  });
 });
