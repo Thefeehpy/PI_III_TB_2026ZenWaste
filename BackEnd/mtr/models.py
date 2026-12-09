@@ -129,6 +129,19 @@ class RascunhoMTR(models.Model):
         ]
 
 
+class FichaResiduoMTR(models.Model):
+    empresa = models.ForeignKey('empresas.Empresa', on_delete=models.PROTECT)
+    nome = models.CharField(max_length=120)
+    dados = models.JSONField(default=dict)
+    descricoes = models.JSONField(default=dict)
+    fonte = models.CharField(max_length=300)
+    evidencia_classificacao = models.CharField(max_length=64)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['empresa', 'nome'], name='mtr_ficha_nome_empresa_unico')]
+
+
 class DocumentoHomologacaoMTR(models.Model):
     rascunho = models.OneToOneField(RascunhoMTR, on_delete=models.PROTECT, related_name="documento_homologacao")
     pdf = models.BinaryField(null=True)

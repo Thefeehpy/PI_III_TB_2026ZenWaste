@@ -1,9 +1,12 @@
 from django.urls import include,path
 from mtr import views as v
 from mtr.documentos_pedido import DocumentoPedidoMTR, RecebimentoPedidoMTR
+from mtr.fichas import FichasMTR
 
 urlpatterns=[
     path('painel/',v.PainelMTR.as_view()),
+    path('fichas-residuos/',FichasMTR.as_view()),
+    path('pedidos/<uuid:pedido_id>/preparar-retirada/',v.PreparacaoRetiradaMTR.as_view()),
     path('rascunhos/<uuid:id>/excluir/',v.ExclusaoRascunhoMTR.as_view()),
     path('fretes/<uuid:frete_id>/documento/',DocumentoPedidoMTR.as_view()),
     path('fretes/<uuid:frete_id>/recebimento/',RecebimentoPedidoMTR.as_view()),

@@ -63,6 +63,12 @@ def criar(empresa, dados):
 
 def conferir_contexto(r, dados, documento):
     if r.frete_id:
+        if r.frete.modalidade == 'retirada_cliente' and r.frete.pedido_id:
+            p = r.frete.pedido
+            if p.modalidade_entrega != 'pickup' or p.situacao != 'paid' or p.situacao_coleta != 'approved' or p.cancelamento_solicitado or r.frete.situacao == 'cancelado':
+                raise s.ErroMTR('RETIRADA_PENDENTE', 'Pedido pago e coleta própria aprovada são necessários.', 422)
+            a.conferir_transportador_frete(r.frete, dados, documento)
+            return
         t = getattr(r.frete, 'contratacao_pedido', None)
         if r.ambiente == 'HOMOLOGACAO' and (not t or t.situacao != 'contratado' or r.frete.pedido.situacao != 'paid'):
             raise s.ErroMTR('PAGAMENTO_NECESSARIO','O manifesto exige pedido pago e transporte contratado.',422)
@@ -148,7 +154,7 @@ def validar(r):
     cat=_catalogo(r)
     erros=validar_dados(r.dados,r.empresa.cnpj,catalogo=cat) if cat else {'resCodigoIbama':'Selecione um código e sua procedência no catálogo de referência.'}
     try:conferir_contexto(r,r.dados,r.dados.get('transportador_cnpj') if r.frete_id else r.empresa.cnpj)
-    except s.ErroMTR:erros['participantes']='Confirme a empresa e a mesma unidade nos três papéis deste ensaio.'
+    except s.ErroMTR as e:erros['participantes']=str(e.detail['message'])
     for campo in TIPOS.values():
         if not r.contexto.get('descricoes',{}).get(campo,'').strip():erros[campo]='Informe a descrição e fonte deste código. Não inferir pelo número.'
     for campo in ['fonte_catalogo','evidencia_participantes','evidencia_classificacao']:
@@ -228,6 +234,7 @@ def detalhe(r):
             pass
     return {'id':str(r.pk),'tipo':'HOMOLOGACAO_PEDIDO' if r.frete_id else 'HOMOLOGACAO_INDEPENDENTE','frete_id':str(r.frete_id) if r.frete_id else None,'ambiente':r.ambiente,
         'empresa':{'id':r.empresa_id,'razao_social':r.empresa.razao_social,'cnpj':identificador(r.empresa.cnpj)},
+        'unidade_negociada':r.frete.unidade if r.frete_id else None,
         'versao':r.versao,'estado':r.estado,'dados':r.dados,'contexto':r.contexto,'criado_em':r.criado_em.isoformat(),
         'procedencia':procedencia(r),'revisao':{'id':str(rev.pk),'resumo':rev.resumo,
         'responsavel':rev.snapshot['responsavel']['nome'],

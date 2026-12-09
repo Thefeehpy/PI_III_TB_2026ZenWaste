@@ -76,6 +76,10 @@ class DocumentoPedidoMTR(VisaoMTR):
         if r.empresa_id != self.empresa.pk:
             raise s.ErroMTR("GERADOR_NECESSARIO", "Somente a geradora pode recuperar o documento pela API.", 403)
         op = self.operador("pode_autorizar")
+        if d.eventos.filter(acao='INTERFACE_HML_PREPARADA').exists():
+            from mtr.sigor.pdf_conectado import recuperar
+            recuperar(d, op)
+            return Response({'disponivel':True, 'homologacao':True})
         if not op.verificado_homologacao:
             raise s.ErroMTR("OPERADOR_NECESSARIO", "Habilitação individual de homologação pendente.", 403)
         try:

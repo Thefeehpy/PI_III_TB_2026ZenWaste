@@ -2,6 +2,7 @@ import { requisitar } from "@/services/cliente-http";
 
 export type SecaoMTR = "cargas" | "rascunhos" | "historico";
 export interface ItemPainelMTR {
+  pedido_id?: string; retirada_propria?: boolean;
   id: string; rascunho_id: string | null; frete_id: string | null; versao: number | null;
   referencia: string; material: string; quantidade: string; unidade: string;
   compradora: string | null; transportadora: string | null;

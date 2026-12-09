@@ -22,6 +22,7 @@ test("primeiro MTR abre, conecta e continua a preparação sem vínculo prévio"
       if (req.method() === 'POST') { conectado = true; data = conexao; }
       else data = { disponivel: true, ambiente: 'HOMOLOGACAO', conexoes: conectado ? [conexao, { ...conexao, id: 'c2', unidade: 99002 }] : [], autoriza_emissao: false };
     } else if (url.pathname.endsWith('/painel/')) data = { resultados: [], contagens: { aguardando_pagamento: 0, aguardando_emissao: 0, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 0 } };
+    else if (url.pathname.endsWith('/fichas-residuos/')) data = { resultados: [] };
     else if (url.pathname.endsWith('/catalogos/')) data = { ambiente: 'MOCK', aprovado_ambientalmente: false, residuos: [], unidades: [], tratamentos: [], estados: [], acondicionamentos: [], classes: [], fonte: 'Fixture do teste', referencia_operador: { registros: 0, origem: 'TESTE', sha256: 'a'.repeat(64) }, simulado: true };
     else if (url.pathname.endsWith('/rascunhos/') && req.method() === 'POST') {
       expect(req.postDataJSON()).toEqual({ tipo: 'HOMOLOGACAO_INDEPENDENTE', finalidade: 'ENVIO_SIGOR_HML', unidade_geradora: 99001 }); data = r;
@@ -133,3 +134,43 @@ for (const viewport of [{ width: 1440, height: 1050 }, { width: 390, height: 844
     expect(erros).toEqual([]);
   });
 }
+
+
+test("retirada paga abre pedido e preenche ficha sem transmitir", async ({ page }) => {
+  const acoes: string[] = [];
+  const erros: string[] = [];
+  page.on("pageerror", e => erros.push(e.message));
+  const r = { id: "r-pickup", tipo: "HOMOLOGACAO_PEDIDO", ambiente: "HOMOLOGACAO", frete_id: "f-pickup", unidade_negociada: "kg",
+    empresa: { id: 1, cnpj: "00000000000001", razao_social: "Empresa fictícia" }, versao: 1, estado: "RASCUNHO", criado_em: "2026-12-09T10:00:00Z",
+    dados: { gerador_cnpj: "00000000000001", transportador_cnpj: "00000000000002", destinador_cnpj: "", marQuantidade: "876" },
+    contexto: { dados_simulados: false, descricoes: {}, fonte_catalogo: "", evidencia_participantes: "", evidencia_classificacao: "", licencas_ficticias_homologacao: false },
+    revisao: null, despacho: null, eventos: [], documento: { disponivel: false, motivo: "Ainda não emitido." }, emissao_real_habilitada: false };
+  await page.route("**/*", async route => {
+    const req = route.request(); const u = new URL(req.url());
+    if (!["127.0.0.1", "localhost"].includes(u.hostname)) return route.abort();
+    if (u.pathname === "/__mtr_retirada_mock") return route.fulfill({ contentType: "text/html", body: '<html><body><div id="root"></div><script type="module">import R from "/@react-refresh";R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>t=>t;window.__vite_plugin_react_preamble_installed__=true;import("/tests/mtr/destinadora-harness.tsx");</script></body></html>' });
+    if (!u.pathname.startsWith("/api/")) return route.continue();
+    if (req.method() !== "GET") acoes.push(`${req.method()} ${u.pathname}`);
+    let data: unknown;
+    if (u.pathname.endsWith("/perfis-ambientais/")) data = { ambiente: "HOMOLOGACAO", unidades: [], preparacao_geradora_disponivel: true, autoriza_envio: false };
+    else if (u.pathname.endsWith("/conexao/")) data = { disponivel: true, ambiente: "HOMOLOGACAO", conexoes: [], autoriza_emissao: false };
+    else if (u.pathname.endsWith("/painel/")) data = { resultados: [{ id: "p1", pedido_id: "p1", retirada_propria: true, rascunho_id: null, frete_id: null, versao: null, referencia: "ZW-TESTE-MADEIRA", material: "Madeira", quantidade: "876", unidade: "kg", compradora: "Compradora fictícia", transportadora: null, situacao: "aguardando_emissao", processamento: "PEDIDO_PAGO", simulado: false, emissao_oficial: false, pode_excluir: false, atualizado_em: r.criado_em }], contagens: { aguardando_pagamento: 0, aguardando_emissao: 1, rascunhos: 0, historico: 0 }, paginacao: { pagina: 1, total_paginas: 1, tamanho_pagina: 10, total: 1 } };
+    else if (u.pathname.endsWith("/preparar-retirada/")) { expect(req.postDataJSON()).toEqual({}); data = r; }
+    else if (u.pathname.endsWith("/f-pickup/")) data = { id: "f-pickup", material: "Madeira", quantidade: "876", unidade: "kg", origem: "Origem de teste", destino: "Destino a confirmar", cliente: "Compradora fictícia", modalidade: "retirada_cliente" };
+    else if (u.pathname.endsWith("/catalogos/")) data = { ambiente: "MOCK", aprovado_ambientalmente: false, residuos: [], unidades: [], tratamentos: [], estados: [], acondicionamentos: [], classes: [], fonte: "Fixture do teste", referencia_operador: { registros: 0, origem: "TESTE", sha256: "a".repeat(64) }, simulado: true };
+    else if (u.pathname.endsWith("/fichas-residuos/")) data = { resultados: [{ id: 1, nome: "Madeira conferida de teste", dados: { resCodigoIbama: "010101", origem_codigo: "referencia_operador_homologacao", uniCodigo: "3", traCodigo: "4", tieCodigo: "4", tiaCodigo: "26", claCodigo: "42" }, descricoes: { uniCodigo: "Quilograma", traCodigo: "Tratamento declarado de teste", tieCodigo: "Estado declarado de teste", tiaCodigo: "Embalagem declarada de teste", claCodigo: "Classe declarada de teste" }, fonte_catalogo: "Referencia fictícia exclusiva deste teste de interface", evidencia_classificacao: "b".repeat(64) }] };
+    else if (u.pathname.endsWith("/r-pickup/")) data = r;
+    else if (u.pathname.endsWith("/validacao/")) data = { valido_para_preparacao: false, pendencias: {}, emissao_real_habilitada: false, habilitacao_governamental_automatica: false, avisos: [] };
+    else throw new Error(`Requisição inesperada: ${req.method()} ${u.pathname}`);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
+  });
+  await page.goto("/__mtr_retirada_mock");
+  await page.getByRole("button", { name: "Preparar MTR da retirada" }).click();
+  await page.getByRole("button", { name: "Continuar para dados ambientais" }).click();
+  await expect(page.getByRole("heading", { name: "Complete os dados ambientais" })).toBeVisible();
+  await page.getByLabel(/Tipo de res.*ficha da empresa/).selectOption("1");
+  await expect(page.getByLabel(/Quantidade expedida/)).toHaveValue("876");
+  await expect(page.getByText("Tratamento declarado de teste", { exact: true }).first()).toBeAttached();
+  expect(acoes).toEqual(["POST /api/mtr/pedidos/p1/preparar-retirada/"]);
+  expect(erros).toEqual([]);
+});

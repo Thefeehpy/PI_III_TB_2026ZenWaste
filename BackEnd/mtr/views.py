@@ -133,6 +133,13 @@ class PainelMTR(VisaoMTR):
         return Response(consultar(self.empresa, consulta.validated_data))
 
 
+class PreparacaoRetiradaMTR(VisaoMTR):
+    def post(self, request, pedido_id):
+        self.entrada(contratos.ContratoMTR)
+        from mtr.retirada import preparar
+        return self.comando(f'retirada:{pedido_id}', {}, lambda: preparar(self.empresa, pedido_id))
+
+
 class ExclusaoRascunhoMTR(VisaoMTR):
     def post(self, request, id):
         from mtr.painel import excluir

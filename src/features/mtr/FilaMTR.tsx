@@ -11,8 +11,9 @@ import { operacionalMTR as api } from "./operacional-api";
 import { rotuloItemMTR } from "./painel-api";
 import type { ConsultaPainelMTR, ItemPainelMTR, PainelMTR, SecaoMTR } from "./painel-api";
 
-export function FilaMTR({ reload, bloqueado, abrir, excluir }: {
+export function FilaMTR({ reload, bloqueado, abrir, excluir, prepararRetirada }: {
   reload: number; bloqueado: boolean; abrir: (id: string) => void; excluir: (item: ItemPainelMTR) => void;
+  prepararRetirada?: (pedidoId: string) => void;
 }) {
   const [consulta, setConsulta] = useState<ConsultaPainelMTR>({ secao: "cargas", pagina: 1, busca: "" });
   const [termo, setTermo] = useState("");
@@ -67,7 +68,7 @@ export function FilaMTR({ reload, bloqueado, abrir, excluir }: {
           </div>}
           {lista?.resultados.map(item => <article key={item.id} className="flex flex-col gap-4 rounded-xl border p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1 space-y-1"><div className="flex flex-wrap items-center gap-2"><h3 className="break-words font-semibold">{item.referencia}</h3>
-              <Badge variant="outline">{rotuloItemMTR(item)}</Badge><Badge variant="secondary">{item.frete_id ? "Com frete" : "Independente"}</Badge></div>
+              <Badge variant="outline">{rotuloItemMTR(item)}</Badge><Badge variant="secondary">{item.retirada_propria ? "Retirada pela compradora" : item.frete_id ? "Com frete" : "Independente"}</Badge></div>
               <p className="break-words text-sm">{item.material}{item.quantidade && ` · ${item.quantidade} ${item.unidade}`}</p>
               {(item.compradora || item.transportadora) && <p className="text-sm text-muted-foreground">{[item.compradora, item.transportadora].filter(Boolean).join(" · ")}</p>}
               {item.processamento === "INDETERMINADA" && <p className="text-sm text-destructive">Resultado incerto. Consulte o envio original.</p>}
@@ -76,7 +77,7 @@ export function FilaMTR({ reload, bloqueado, abrir, excluir }: {
             </div>
             <div className="flex flex-wrap gap-2">
               {item.rascunho_id ? <Button variant={item.situacao === "aguardando_emissao" ? "default" : "outline"} disabled={bloqueado} onClick={() => abrir(item.rascunho_id!)}>{item.situacao === "aguardando_emissao" ? "Conferir MTR" : "Abrir MTR"}</Button>
-                : item.frete_id && <Button asChild variant="outline"><Link to={`/dashboard/freight-audit?frete=${item.frete_id}`}>Ver frete</Link></Button>}
+                : item.pedido_id && prepararRetirada ? <Button disabled={bloqueado} onClick={() => prepararRetirada(item.pedido_id!)}>Preparar MTR da retirada</Button> : item.frete_id && <Button asChild variant="outline"><Link to={`/dashboard/freight-audit?frete=${item.frete_id}`}>Ver frete</Link></Button>}
               {item.pode_excluir && <Button variant="outline" disabled={bloqueado} aria-label={`Excluir rascunho ${item.referencia}`} onClick={() => setRemover(item)}><Trash2 aria-hidden="true" className="h-4 w-4" /></Button>}
             </div>
           </article>)}

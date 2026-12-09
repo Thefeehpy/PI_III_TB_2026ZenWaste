@@ -21,10 +21,11 @@ TIPOS={'unidades':'unidades-medida','tratamentos':'tratamentos','estados':'estad
 
 def conferir_transportador_frete(frete,dados,cpf_cnpj_vinculo):
     """DA01: o participante ambiental deve ser a transportadora comercial do frete."""
-    if frete.transportadora_id is None:
+    retirada = frete.modalidade == 'retirada_cliente' and frete.pedido_id and frete.pedido.modalidade_entrega == 'pickup'
+    if frete.transportadora_id is None and not retirada:
         raise ErroMTR('TRANSPORTADORA_NAO_DEFINIDA','Defina a transportadora no cadastro do frete antes da revisão ambiental.',422)
     try:
-        comercial=identificador(frete.transportadora.cnpj)
+        comercial=identificador(frete.empresa_compradora.cnpj if retirada and not frete.transportadora_id else frete.transportadora.cnpj)
         coincide=identificador(dados.get('transportador_cnpj'))==comercial==identificador(cpf_cnpj_vinculo)
     except ValueError:
         coincide=False

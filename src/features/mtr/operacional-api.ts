@@ -30,6 +30,7 @@ export function lerPreparacaoControlada(raw: unknown): PreparacaoControlada {
   return v as unknown as PreparacaoControlada;
 }
 export interface ManifestoOperacional {
+  unidade_negociada?: string | null;
   id: string; tipo: "HOMOLOGACAO_INDEPENDENTE" | "HOMOLOGACAO_PEDIDO"; ambiente: "HOMOLOGACAO"; frete_id: string | null;
   empresa: { id: number; cnpj: string; razao_social: string }; versao: number; estado: string;
   dados: DadosAmbientais; contexto: ContextoOperacional; criado_em: string;
@@ -93,6 +94,7 @@ export const operacionalMTR = {
   },
   obter(id: string) { return requisitar<unknown>(base + `/rascunhos/${encodeURIComponent(id)}/`).then(lerManifestoOperacional); },
   criar(key: string) { return enviar("/rascunhos/", "POST", { tipo: "HOMOLOGACAO_INDEPENDENTE" }, key).then(lerManifestoOperacional); },
+  criarRetirada(pedidoId: string, key: string) { return enviar(`/pedidos/${encodeURIComponent(pedidoId)}/preparar-retirada/`, "POST", {}, key).then(lerManifestoOperacional); },
   criarParaEnvio(key: string, unidade?: number) { return enviar("/rascunhos/", "POST", { tipo: "HOMOLOGACAO_INDEPENDENTE", finalidade: "ENVIO_SIGOR_HML", ...(unidade !== undefined ? { unidade_geradora: unidade } : {}) }, key).then(lerManifestoOperacional); },
   salvar(r: ManifestoOperacional, dados: DadosAmbientais, contexto: ContextoOperacional, key: string) { return enviar(`/rascunhos/${r.id}/`, "PATCH", { versao: r.versao, dados, contexto: normalizarContextoMTR(contexto) }, key).then(lerManifestoOperacional); },
   async validar(id: string) {

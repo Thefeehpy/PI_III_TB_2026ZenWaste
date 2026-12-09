@@ -8,9 +8,10 @@ def criar_rascunho_pago(pedido, frete):
     r, criado = RascunhoMTR.objects.get_or_create(frete=frete, defaults={
         "empresa":frete.empresa_vendedora, "ambiente":"HOMOLOGACAO",
         "dados":{"gerador_cnpj":frete.empresa_vendedora.cnpj,
-                 "transportador_cnpj":frete.transportadora.cnpj,
+                 "marQuantidade":str(pedido.quantidade),
+                 "transportador_cnpj":frete.transportadora.cnpj if frete.transportadora_id else frete.empresa_compradora.cnpj if frete.modalidade == 'retirada_cliente' else '',
                  "destinador_cnpj":""},
-        "contexto":{"dados_simulados":True, "descricoes":{}, "fonte_catalogo":"",
+        "contexto":{"dados_simulados":False, "descricoes":{}, "fonte_catalogo":"",
             "evidencia_participantes":"", "evidencia_classificacao":"", "licencas_ficticias_homologacao":False},
     })
     if criado:
